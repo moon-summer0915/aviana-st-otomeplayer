@@ -24,6 +24,48 @@ import {
 } from './parser.js';
 import { player } from './player.js';
 
+export const THEME_PRESETS = {
+    paper: {
+        label: '奶杏手账',
+        bgColor: '#faf7f0',
+        bgOpacity: 0.95,
+        textColor: '#1f2026',
+        subColor: '#5c5549',
+        accentColor: '#9a6b16',
+    },
+    night: {
+        label: '暗夜微醺',
+        bgColor: '#161722',
+        bgOpacity: 0.94,
+        textColor: '#f2f2f7',
+        subColor: '#c4c4d4',
+        accentColor: '#c084fc',
+    },
+    sakura: {
+        label: '温柔樱粉',
+        bgColor: '#fff5f7',
+        bgOpacity: 0.95,
+        textColor: '#3a222c',
+        subColor: '#7a5263',
+        accentColor: '#db2777',
+    },
+    salt: {
+        label: '冷冽海盐',
+        bgColor: '#eef5fb',
+        bgOpacity: 0.95,
+        textColor: '#1e293b',
+        subColor: '#475569',
+        accentColor: '#0284c7',
+    },
+};
+
+const FONT_OPTIONS = [
+    { value: 'inherit', label: '跟随酒馆默认字体' },
+    { value: "'Noto Serif SC', 'Songti SC', 'SimSun', Georgia, serif", label: '优雅衬线体 (宋体/手账风)' },
+    { value: "'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif", label: '清晰无衬线体' },
+    { value: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace", label: '等宽印刷体' },
+];
+
 const LOOP_LABELS = {
     list: '顺播',
     'repeat-all': '列循',
@@ -39,24 +81,23 @@ const BILINGUAL_LABELS = {
 const BILINGUAL_ORDER = ['bilingual', 'zh', 'ja'];
 
 export class OtomePlayerUI {
-    constructor({ getSettings, saveSettings }) {
+    constructor({ getSettings, saveSettings, onAppearanceChange }) {
         this.getSettings = getSettings;
         this.saveSettings = saveSettings;
+        this.onAppearanceChange = onAppearanceChange || (() => {});
 
         this.dialog = null;
-        this.activeTab = 'player'; // 'player' | 'library'
+        this.activeTab = 'player';
         this.albums = [];
         this.trackCounts = new Map();
         this.selectedAlbumId = null;
         this.selectedAlbumTracks = [];
 
-        // 台本状态
         this.parsedScript = { format: 'txt', timed: false, cues: [], plainLines: [] };
         this.lastActiveCueIdx = -1;
         this.manualPauseUntil = 0;
         this.isSeeking = false;
 
-        // 打轴模式状态
         this.timingMode = false;
         this.timingLines = [];
         this.markCursor = 0;
@@ -70,7 +111,6 @@ export class OtomePlayerUI {
         dialog.id = 'st_otome_dialog';
         dialog.className = 'st-otome-dialog';
 
-        // 阻断向 document 冒泡，防止点击弹窗内部误触关闭酒馆侧边抽屉
         for (const evt of ['pointerdown', 'touchstart', 'mousedown', 'click']) {
             dialog.addEventListener(evt, (e) => e.stopPropagation());
         }
@@ -85,7 +125,7 @@ export class OtomePlayerUI {
         dialog.innerHTML = `
             <div class="st-otome-shell">
                 <header class="st-otome-header">
-                    <button type="button" class="st-otome-icon-btn st-otome-touch-btn" data-act="minimize" title="收起至悬浮胶囊">
+                    <button type="button" class="st-otome-icon-btn st-otome-touch-btn" data-act="minimize" title="收起至浮窗">
                         <i class="fa-solid fa-chevron-down"></i>
                     </button>
                     <div class="st-otome-header-title">
@@ -96,6 +136,9 @@ export class OtomePlayerUI {
                         <button type="button" class="st-otome-tab-btn st-otome-touch-btn is-active" data-tab="player">台本</button>
                         <button type="button" class="st-otome-tab-btn st-otome-touch-btn" data-tab="library">媒体库</button>
                     </div>
+                    <button type="button" class="st-otome-icon-btn st-otome-touch-btn" data-act="appearance" title="外观配色与字体">
+                        <i class="fa-solid fa-palette"></i>
+                    </button>
                     <button type="button" class="st-otome-icon-btn st-otome-touch-btn" data-act="sleep" title="睡眠定时">
                         <i class="fa-regular fa-moon"></i>
                     </button>
@@ -192,7 +235,7 @@ export class OtomePlayerUI {
                     </div>
                 </section>
 
-                <!-- 内嵌底部 Sheet（睡眠定时 / 粘贴台本 / 专辑编辑 / 提示确认） -->
+                <!-- 内嵌底部 Sheet -->
                 <div class="st-otome-sheet-backdrop is-hidden" data-ref="sheetBackdrop">
                     <div class="st-otome-sheet" data-ref="sheetBody"></div>
                 </div>
@@ -208,7 +251,6 @@ export class OtomePlayerUI {
         document.body.appendChild(dialog);
         this.dialog = dialog;
 
-        // 缓存常用引用
         const q = (sel) => dialog.querySelector(sel);
         this.refs = {
             hdrTrack: q('[data-ref="hdrTrack"]'),
@@ -246,24 +288,20 @@ export class OtomePlayerUI {
     }
 
     _bindUIEvents() {
-        // Tab 切换
         this.dialog.querySelectorAll('[data-tab]').forEach((btn) => {
             btn.addEventListener('click', () => this.switchTab(btn.dataset.tab));
         });
 
-        // 全局按钮事件代理
         this.dialog.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-act]');
             if (!btn) return;
             this._handleAction(btn.dataset.act, btn);
         });
 
-        // 点击遮罩空白关闭 Sheet
         this.sheetBackdrop.addEventListener('click', (e) => {
             if (e.target === this.sheetBackdrop) this.closeSheet();
         });
 
-        // 手动滑动台本时暂缓自动居中 4.5 秒，避免抢手
         const pauseAutoScroll = () => {
             if (!this.parsedScript.timed || this.timingMode) return;
             this.manualPauseUntil = Date.now() + 4500;
@@ -277,7 +315,6 @@ export class OtomePlayerUI {
             this._scrollToCueIndex(this.lastActiveCueIdx, true);
         });
 
-        // 进度条拖拽
         const sb = this.refs.seekBar;
         const startSeek = () => { this.isSeeking = true; };
         const endSeek = () => {
@@ -294,7 +331,6 @@ export class OtomePlayerUI {
         sb.addEventListener('pointerup', endSeek);
         sb.addEventListener('touchend', endSeek);
 
-        // 音频文件导入
         this.refs.audioInputIdb.addEventListener('change', async (e) => {
             await this._handleImportAudioFiles(e.target.files, 'idb');
             e.target.value = '';
@@ -304,7 +340,6 @@ export class OtomePlayerUI {
             e.target.value = '';
         });
 
-        // 台本文件导入
         this.refs.scriptInput.addEventListener('change', async (e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
@@ -339,10 +374,15 @@ export class OtomePlayerUI {
         this._applyFontSize();
         this._syncLangButton();
         this._syncPlayerControls(player.getState());
+        this.onAppearanceChange();
         if (initialTab) this.switchTab(initialTab);
         if (!this.dialog.open) {
             this.dialog.showModal();
         }
+    }
+
+    openAppearance() {
+        this._openAppearanceSheet();
     }
 
     close() {
@@ -370,6 +410,9 @@ export class OtomePlayerUI {
             case 'minimize':
                 this.close();
                 break;
+            case 'appearance':
+                this._openAppearanceSheet();
+                break;
             case 'sleep':
                 this._openSleepSheet();
                 break;
@@ -380,6 +423,7 @@ export class OtomePlayerUI {
                 this.saveSettings();
                 this._syncLangButton();
                 this.renderScript();
+                this.onAppearanceChange();
                 break;
             }
             case 'font-down':
@@ -1014,7 +1058,185 @@ export class OtomePlayerUI {
         this._applyFontSize();
     }
 
-    /* ==================== 内嵌 Bottom Sheets ==================== */
+    /* ==================== 外观配色与字体设置 Sheet ==================== */
+
+    _openAppearanceSheet() {
+        this.openSheet((body) => {
+            const s = this.getSettings();
+            if (!s.customStyle) s.customStyle = {};
+            const cs = s.customStyle;
+
+            const title = document.createElement('div');
+            title.className = 'st-otome-sheet-title';
+            title.textContent = '🎨 外观配色、字体与浮窗排版';
+            body.appendChild(title);
+
+            // 预设按钮组
+            const presetGrid = document.createElement('div');
+            presetGrid.className = 'st-otome-preset-grid';
+            const presetEntries = [
+                { key: 'auto', label: '跟随酒馆' },
+                ...Object.entries(THEME_PRESETS).map(([key, v]) => ({ key, label: v.label })),
+                { key: 'custom', label: '自定义' },
+            ];
+
+            const presetBtns = [];
+            for (const p of presetEntries) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = `st-otome-chip-btn st-otome-touch-btn ${(s.themePreset || 'auto') === p.key ? 'is-active' : ''}`;
+                b.style.padding = '7px 4px';
+                b.textContent = p.label;
+                b.addEventListener('click', () => {
+                    s.themePreset = p.key;
+                    if (THEME_PRESETS[p.key]) {
+                        Object.assign(cs, THEME_PRESETS[p.key]);
+                    }
+                    this.saveSettings();
+                    this.onAppearanceChange();
+                    this._openAppearanceSheet();
+                });
+                presetBtns.push(b);
+                presetGrid.appendChild(b);
+            }
+            body.appendChild(presetGrid);
+
+            const markCustom = () => {
+                s.themePreset = 'custom';
+                presetBtns.forEach((b, idx) => b.classList.toggle('is-active', presetEntries[idx].key === 'custom'));
+                this.saveSettings();
+                this.onAppearanceChange();
+            };
+
+            const makeColorRow = (label, key, fallback) => {
+                const row = document.createElement('div');
+                row.className = 'st-otome-appearance-row';
+                const span = document.createElement('span');
+                span.textContent = label;
+                const input = document.createElement('input');
+                input.type = 'color';
+                input.className = 'st-otome-color-input';
+                input.value = cs[key] || fallback;
+                input.addEventListener('input', () => {
+                    cs[key] = input.value;
+                    markCustom();
+                });
+                row.append(span, input);
+                return row;
+            };
+
+            body.appendChild(makeColorRow('浮窗 / 弹窗底色', 'bgColor', '#161722'));
+            body.appendChild(makeColorRow('高亮台词 / 强调色', 'accentColor', '#c084fc'));
+            body.appendChild(makeColorRow('正文主字色', 'textColor', '#f2f2f7'));
+            body.appendChild(makeColorRow('译文 / 副字色', 'subColor', '#c4c4d4'));
+
+            const makeRangeRow = (label, val, min, max, step, unit, onInput) => {
+                const row = document.createElement('div');
+                row.className = 'st-otome-appearance-row';
+                const span = document.createElement('span');
+                span.style.minWidth = '112px';
+                const valEl = document.createElement('strong');
+                valEl.textContent = `${val}${unit}`;
+                span.textContent = `${label} `;
+                span.appendChild(valEl);
+
+                const range = document.createElement('input');
+                range.type = 'range';
+                range.className = 'st-otome-range';
+                range.min = String(min);
+                range.max = String(max);
+                range.step = String(step);
+                range.value = String(val);
+                range.addEventListener('input', () => {
+                    valEl.textContent = `${range.value}${unit}`;
+                    onInput(Number(range.value));
+                });
+                row.append(span, range);
+                return row;
+            };
+
+            body.appendChild(makeRangeRow('背景不透明度', Math.round((cs.bgOpacity ?? 0.94) * 100), 35, 100, 1, '%', (v) => {
+                cs.bgOpacity = v / 100;
+                markCustom();
+            }));
+
+            body.appendChild(makeRangeRow('浮窗台词字号', cs.floatFontSize ?? 13, 11, 18, 1, 'px', (v) => {
+                cs.floatFontSize = v;
+                this.saveSettings();
+                this.onAppearanceChange();
+            }));
+
+            body.appendChild(makeRangeRow('贴底高度微调', s.bottomBarOffset ?? 6, -24, 90, 2, 'px', (v) => {
+                s.bottomBarOffset = v;
+                this.saveSettings();
+                this.onAppearanceChange();
+            }));
+
+            // 字体选择
+            const fontRow = document.createElement('div');
+            fontRow.className = 'st-otome-appearance-row';
+            const fontLbl = document.createElement('span');
+            fontLbl.textContent = '字体风格';
+            const fontSel = document.createElement('select');
+            fontSel.className = 'st-otome-select';
+            fontSel.style.maxWidth = '195px';
+            for (const f of FONT_OPTIONS) {
+                const opt = document.createElement('option');
+                opt.value = f.value;
+                opt.textContent = f.label;
+                fontSel.appendChild(opt);
+            }
+            fontSel.value = cs.fontFamily || 'inherit';
+            fontSel.addEventListener('change', () => {
+                cs.fontFamily = fontSel.value;
+                this.saveSettings();
+                this.onAppearanceChange();
+            });
+            fontRow.append(fontLbl, fontSel);
+            body.appendChild(fontRow);
+
+            // 旋转封面 & 浮窗行数 & 自动收起秒数
+            const toggleRow = document.createElement('div');
+            toggleRow.className = 'st-otome-appearance-row';
+            const spinBtn = document.createElement('button');
+            spinBtn.type = 'button';
+            spinBtn.className = `st-otome-chip-btn st-otome-touch-btn ${s.spinCover !== false ? 'is-active' : ''}`;
+            spinBtn.textContent = s.spinCover !== false ? '💿 封面旋转: 开' : '💿 封面旋转: 关';
+            spinBtn.addEventListener('click', () => {
+                s.spinCover = s.spinCover === false;
+                spinBtn.classList.toggle('is-active', s.spinCover);
+                spinBtn.textContent = s.spinCover ? '💿 封面旋转: 开' : '💿 封面旋转: 关';
+                this.saveSettings();
+                this.onAppearanceChange();
+            });
+
+            const linesBtn = document.createElement('button');
+            linesBtn.type = 'button';
+            linesBtn.className = 'st-otome-chip-btn st-otome-touch-btn is-active';
+            const curLines = cs.floatMaxLines || 2;
+            linesBtn.textContent = `浮词最多 ${curLines} 行`;
+            linesBtn.addEventListener('click', () => {
+                cs.floatMaxLines = (cs.floatMaxLines || 2) === 2 ? 1 : 2;
+                linesBtn.textContent = `浮词最多 ${cs.floatMaxLines} 行`;
+                this.saveSettings();
+                this.onAppearanceChange();
+            });
+            toggleRow.append(spinBtn, linesBtn);
+            body.appendChild(toggleRow);
+
+            const acts = document.createElement('div');
+            acts.className = 'st-otome-sheet-actions';
+            const done = document.createElement('button');
+            done.type = 'button';
+            done.className = 'is-primary st-otome-touch-btn';
+            done.textContent = '完成';
+            done.addEventListener('click', () => this.closeSheet());
+            acts.appendChild(done);
+            body.appendChild(acts);
+        });
+    }
+
+    /* ==================== 其他内嵌 Bottom Sheets ==================== */
 
     openSheet(renderFn) {
         this.refs.sheetBody.innerHTML = '';
