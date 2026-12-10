@@ -1,20 +1,42 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 悬浮封面球 + 侧边极简弹台词（不拦截点击）+ 点球展开操作面板
+ * 功能：黑胶旋转封面 + 悬浮球 / 贴顶 / 贴底三态浮窗（均浮于气泡上方不挤压）+ 5 秒无操作自动收起 + 自定义外观
  */
 import { formatTime, parseScript } from './parser.js';
 import { player } from './player.js';
-import { OtomePlayerUI } from './ui.js';
+import { OtomePlayerUI, THEME_PRESETS } from './ui.js';
 
 const EXTENSION_KEY = 'st_otome_player';
 
 const DEFAULT_SETTINGS = {
     showCapsule: true,
     showFloatLyrics: true,
+    displayMode: 'orb', // 'orb' | 'top' | 'bottom'
+    spinCover: true,
+    bottomBarOffset: 6,
+    autoCollapseSec: 5,
     resumePlayback: true,
     bilingualMode: 'bilingual', // 'bilingual' | 'zh' | 'ja'
     fontSize: 16,
     capsulePos: null, // { left, top }
+    themePreset: 'auto', // 'auto' | 'paper' | 'night' | 'sakura' | 'salt' | 'custom'
+    customStyle: {
+        bgColor: '#161722',
+        bgOpacity: 0.94,
+        textColor: '#f2f2f7',
+        subColor: '#c4c4d4',
+        accentColor: '#c084fc',
+        fontFamily: 'inherit',
+        floatFontSize: 13,
+        floatMaxLines: 2,
+    },
+};
+
+const MODE_ORDER = ['orb', 'top', 'bottom'];
+const MODE_LABELS = {
+    orb: '悬浮球',
+    top: '贴顶',
+    bottom: '贴底',
 };
 
 function getContextSafe() {
@@ -23,13 +45,25 @@ function getContextSafe() {
 
 function getSettings() {
     const ctx = getContextSafe();
-    if (!ctx) return { ...DEFAULT_SETTINGS };
+    if (!ctx) return { ...DEFAULT_SETTINGS, customStyle: { ...DEFAULT_SETTINGS.customStyle } };
     if (!ctx.extensionSettings[EXTENSION_KEY]) {
-        ctx.extensionSettings[EXTENSION_KEY] = { ...DEFAULT_SETTINGS };
+        ctx.extensionSettings[EXTENSION_KEY] = {
+            ...DEFAULT_SETTINGS,
+            customStyle: { ...DEFAULT_SETTINGS.customStyle },
+        };
     }
     const target = ctx.extensionSettings[EXTENSION_KEY];
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
-        if (target[k] === undefined) target[k] = v;
+        if (target[k] === undefined) {
+            target[k] = k === 'customStyle' ? { ...DEFAULT_SETTINGS.customStyle } : v;
+        }
+    }
+    if (!target.customStyle || typeof target.customStyle !== 'object') {
+        target.customStyle = { ...DEFAULT_SETTINGS.customStyle };
+    } else {
+        for (const [ck, cv] of Object.entries(DEFAULT_SETTINGS.customStyle)) {
+            if (target.customStyle[ck] === undefined) target.customStyle[ck] = cv;
+        }
     }
     return target;
 }
@@ -39,49 +73,91 @@ function saveSettings() {
     ctx?.saveSettingsDebounced?.();
 }
 
-/**
- * 自动判断当前酒馆主题明暗度，生成高对比、不透字的底色变量
- */
-function syncThemeContrast(rootEl, dialogEl) {
-    try {
-        const bodyColor = getComputedStyle(document.body).color || 'rgb(240, 240, 245)';
-        const match = bodyColor.match(/\d+/g);
-        const r = Number(match?.[0] ?? 240);
-        const g = Number(match?.[1] ?? 240);
-        const b = Number(match?.[2] ?? 245);
-        const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-        const isLightTheme = luminance < 140;
-
-        if (isLightTheme) {
-            rootEl.style.setProperty('--st-otome-surface', 'rgba(250, 248, 243, 0.94)');
-            rootEl.style.setProperty('--st-otome-surface-text', '#1e2028');
-            rootEl.style.setProperty('--st-otome-surface-border', 'rgba(130, 110, 75, 0.42)');
-            rootEl.style.setProperty('--st-otome-accent', '#9a6b16');
-            dialogEl?.style.setProperty('--st-otome-dialog-bg', 'rgba(249, 247, 242, 0.98)');
-        } else {
-            rootEl.style.setProperty('--st-otome-surface', 'rgba(22, 23, 32, 0.94)');
-            rootEl.style.setProperty('--st-otome-surface-text', '#f2f2f7');
-            rootEl.style.setProperty('--st-otome-surface-border', 'rgba(192, 132, 252, 0.42)');
-            rootEl.style.setProperty('--st-otome-accent', 'var(--SmartThemeQuoteColor, #c084fc)');
-            dialogEl?.style.setProperty('--st-otome-dialog-bg', 'rgba(22, 23, 32, 0.97)');
-        }
-    } catch {
-        // ignore
-    }
+function hexToRgba(hex, alpha = 0.94) {
+    const clean = String(hex || '#161722').replace('#', '');
+    const full = clean.length === 3
+        ? clean.split('').map((c) => c + c).join('')
+        : clean.padEnd(6, '0').slice(0, 6);
+    const num = parseInt(full, 16);
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    return `rgba(${r}, ${g}, ${b}, ${Math.min(1, Math.max(0.2, alpha))})`;
 }
 
-function createFloatingOrb({ ui, onStateChange }) {
+function applyAppearanceVars(rootEl, dialogEl) {
+    const s = getSettings();
+    const cs = s.customStyle || DEFAULT_SETTINGS.customStyle;
+    const presetKey = s.themePreset || 'auto';
+
+    let palette = null;
+    if (presetKey === 'auto') {
+        let isLightTheme = false;
+        try {
+            const bodyColor = getComputedStyle(document.body).color || 'rgb(240, 240, 245)';
+            const m = bodyColor.match(/\d+/g);
+            const lum = 0.299 * Number(m?.[0] ?? 240) + 0.587 * Number(m?.[1] ?? 240) + 0.114 * Number(m?.[2] ?? 245);
+            isLightTheme = lum < 140;
+        } catch {
+            isLightTheme = false;
+        }
+        palette = isLightTheme
+            ? {
+                bgColor: '#faf8f3',
+                bgOpacity: cs.bgOpacity ?? 0.95,
+                textColor: '#1e2028',
+                subColor: '#5c5549',
+                accentColor: '#9a6b16',
+            }
+            : {
+                bgColor: '#161720',
+                bgOpacity: cs.bgOpacity ?? 0.94,
+                textColor: '#f2f2f7',
+                subColor: '#c4c4d4',
+                accentColor: '#c084fc',
+            };
+    } else if (THEME_PRESETS[presetKey]) {
+        palette = {
+            ...THEME_PRESETS[presetKey],
+            bgOpacity: cs.bgOpacity ?? THEME_PRESETS[presetKey].bgOpacity,
+        };
+    } else {
+        palette = cs;
+    }
+
+    const surface = hexToRgba(palette.bgColor, palette.bgOpacity ?? 0.94);
+    const border = hexToRgba(palette.accentColor, 0.44);
+    const fontFamily = cs.fontFamily || 'inherit';
+    const floatSize = `${cs.floatFontSize ?? 13}px`;
+    const floatLines = String(cs.floatMaxLines || 2);
+
+    for (const el of [rootEl, dialogEl]) {
+        if (!el) continue;
+        el.style.setProperty('--st-otome-surface', surface);
+        el.style.setProperty('--st-otome-surface-text', palette.textColor || '#f2f2f7');
+        el.style.setProperty('--st-otome-surface-sub', palette.subColor || '#c4c4d4');
+        el.style.setProperty('--st-otome-surface-border', border);
+        el.style.setProperty('--st-otome-accent', palette.accentColor || '#c084fc');
+        el.style.setProperty('--st-otome-font-family', fontFamily);
+    }
+    rootEl.style.setProperty('--st-otome-float-font-size', floatSize);
+    rootEl.style.setProperty('--st-otome-float-lines', floatLines);
+    rootEl.classList.toggle('is-spin-enabled', s.spinCover !== false);
+}
+
+function createFloatingWidget({ ui, onStateChange }) {
     const root = document.createElement('div');
     root.id = 'st_otome_capsule';
-    root.className = 'st-otome-orb-root is-align-right';
+    root.className = 'st-otome-orb-root is-mode-orb is-align-right';
 
     for (const evt of ['pointerdown', 'touchstart', 'mousedown', 'click']) {
         root.addEventListener(evt, (e) => e.stopPropagation());
     }
 
     root.innerHTML = `
-        <button type="button" class="st-otome-orb-btn st-otome-touch-btn" data-orb="toggle" title="点击展开控制 / 拖动移动">
+        <button type="button" class="st-otome-orb-btn st-otome-touch-btn" data-orb="toggle" title="点击展开控制 / 悬浮球可拖动">
             <img class="st-otome-orb-img" data-ref="orbImg" alt="" style="display:none;" />
+            <span class="st-otome-orb-spindle"></span>
             <span class="st-otome-orb-fallback" data-ref="orbFallback">
                 <i class="fa-solid fa-headphones"></i>
             </span>
@@ -119,15 +195,19 @@ function createFloatingOrb({ ui, onStateChange }) {
             </div>
 
             <div class="st-otome-panel-foot">
+                <button type="button" class="st-otome-panel-foot-btn st-otome-touch-btn" data-orb="mode" title="切换显示形态">
+                    <i class="fa-solid fa-arrows-up-down-left-right"></i>
+                    <span data-ref="modeLabel">悬浮球</span>
+                </button>
                 <button type="button" class="st-otome-panel-foot-btn st-otome-touch-btn" data-orb="lyrics">
                     <i class="fa-solid fa-comment-dots"></i>
-                    <span>边栏台词</span>
+                    <span>台词</span>
                 </button>
                 <button type="button" class="st-otome-panel-foot-btn st-otome-touch-btn" data-orb="open">
                     <i class="fa-solid fa-expand"></i>
-                    <span>全屏台本</span>
+                    <span>全屏</span>
                 </button>
-                <button type="button" class="st-otome-panel-foot-btn st-otome-touch-btn" data-orb="hide" title="隐藏悬浮球">
+                <button type="button" class="st-otome-panel-foot-btn st-otome-touch-btn" data-orb="hide" title="隐藏浮窗">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
@@ -140,25 +220,56 @@ function createFloatingOrb({ ui, onStateChange }) {
     const orbFallback = q('[data-ref="orbFallback"]');
     const orbBadge = q('[data-ref="orbBadge"]');
     const sideLyricsEl = q('[data-ref="sideLyrics"]');
+    const orbPanelEl = q('[data-ref="orbPanel"]');
     const panelTitle = q('[data-ref="panelTitle"]');
     const panelTime = q('[data-ref="panelTime"]');
     const panelLyricsEl = q('[data-ref="panelLyrics"]');
+    const modeLabelEl = q('[data-ref="modeLabel"]');
 
     const prevBtn = q('[data-orb="prev"]');
     const back5Btn = q('[data-orb="back5"]');
     const playBtn = q('[data-orb="play"]');
     const fwd5Btn = q('[data-orb="fwd5"]');
     const nextBtn = q('[data-orb="next"]');
+    const modeBtn = q('[data-orb="mode"]');
     const lyricsBtn = q('[data-orb="lyrics"]');
     const openBtn = q('[data-orb="open"]');
     const hideBtn = q('[data-orb="hide"]');
 
     let expanded = false;
+    let collapseTimer = null;
+
+    const clearCollapseTimer = () => {
+        if (collapseTimer) {
+            clearTimeout(collapseTimer);
+            collapseTimer = null;
+        }
+    };
+
+    const resetCollapseTimer = () => {
+        clearCollapseTimer();
+        if (!expanded) return;
+        const sec = Number(getSettings().autoCollapseSec ?? 5);
+        if (sec > 0) {
+            collapseTimer = setTimeout(() => {
+                setExpanded(false);
+            }, sec * 1000);
+        }
+    };
 
     const setExpanded = (val) => {
         expanded = Boolean(val);
         root.classList.toggle('is-expanded', expanded);
+        if (expanded) {
+            resetCollapseTimer();
+        } else {
+            clearCollapseTimer();
+        }
     };
+
+    // 面板内任何操作均续期 5 秒倒计时
+    orbPanelEl.addEventListener('pointerdown', () => resetCollapseTimer(), { passive: true });
+    orbPanelEl.addEventListener('click', () => resetCollapseTimer());
 
     const updateAlignment = () => {
         const rect = root.getBoundingClientRect();
@@ -171,31 +282,59 @@ function createFloatingOrb({ ui, onStateChange }) {
         root.classList.toggle('is-align-bottom', centerY > window.innerHeight * 0.55);
     };
 
-    const applyPosition = () => {
+    const applyLayoutAndPosition = () => {
         const s = getSettings();
-        root.classList.toggle('is-hidden', !s.showCapsule);
+        const mode = MODE_ORDER.includes(s.displayMode) ? s.displayMode : 'orb';
 
-        if (s.capsulePos && Number.isFinite(s.capsulePos.left) && Number.isFinite(s.capsulePos.top)) {
-            const maxLeft = Math.max(8, window.innerWidth - 54);
-            const maxTop = Math.max(48, window.innerHeight - 62);
-            const clampedLeft = Math.min(maxLeft, Math.max(8, s.capsulePos.left));
-            const clampedTop = Math.min(maxTop, Math.max(48, s.capsulePos.top));
-            root.style.right = 'auto';
-            root.style.bottom = 'auto';
-            root.style.left = `${clampedLeft}px`;
-            root.style.top = `${clampedTop}px`;
-        } else {
-            root.style.left = '';
-            root.style.bottom = '';
+        root.classList.toggle('is-hidden', !s.showCapsule);
+        root.classList.toggle('is-mode-orb', mode === 'orb');
+        root.classList.toggle('is-mode-top', mode === 'top');
+        root.classList.toggle('is-mode-bottom', mode === 'bottom');
+        modeLabelEl.textContent = MODE_LABELS[mode];
+
+        root.style.left = '';
+        root.style.right = '';
+        root.style.top = '';
+        root.style.bottom = '';
+
+        if (mode === 'orb') {
+            if (s.capsulePos && Number.isFinite(s.capsulePos.left) && Number.isFinite(s.capsulePos.top)) {
+                const maxLeft = Math.max(8, window.innerWidth - 54);
+                const maxTop = Math.max(48, window.innerHeight - 62);
+                root.style.right = 'auto';
+                root.style.bottom = 'auto';
+                root.style.left = `${Math.min(maxLeft, Math.max(8, s.capsulePos.left))}px`;
+                root.style.top = `${Math.min(maxTop, Math.max(48, s.capsulePos.top))}px`;
+            } else {
+                root.style.right = '10px';
+                root.style.top = '110px';
+            }
+            updateAlignment();
+        } else if (mode === 'top') {
+            const topAnchor = document.querySelector('#top-settings-holder') || document.querySelector('#top-bar');
+            const rect = topAnchor?.getBoundingClientRect();
+            const topPx = (rect && rect.bottom > 10 && rect.bottom < window.innerHeight * 0.4)
+                ? Math.round(rect.bottom + 4)
+                : 48;
+            root.style.top = `${topPx}px`;
+            root.style.left = '10px';
             root.style.right = '10px';
-            root.style.top = '110px';
+        } else if (mode === 'bottom') {
+            const bottomAnchor = document.querySelector('#form_sheld') || document.querySelector('#send_form');
+            const rect = bottomAnchor?.getBoundingClientRect();
+            const offset = Number(s.bottomBarOffset ?? 6);
+            const baseBottom = (rect && rect.top > 120 && rect.top < window.innerHeight)
+                ? (window.innerHeight - rect.top)
+                : 78;
+            root.style.bottom = `${Math.max(10, Math.round(baseBottom + offset))}px`;
+            root.style.left = '10px';
+            root.style.right = '10px';
         }
 
-        updateAlignment();
-        syncThemeContrast(root, ui.dialog);
+        applyAppearanceVars(root, ui.dialog);
     };
 
-    // 自由拖拽封面球
+    // 自由拖拽封面球（仅在 orb 模式生效）
     let dragging = false;
     let moved = false;
     let startX = 0;
@@ -204,6 +343,7 @@ function createFloatingOrb({ ui, onStateChange }) {
     let origTop = 0;
 
     orbBtn.addEventListener('pointerdown', (e) => {
+        if ((getSettings().displayMode || 'orb') !== 'orb') return;
         dragging = true;
         moved = false;
         const rect = root.getBoundingClientRect();
@@ -242,16 +382,22 @@ function createFloatingOrb({ ui, onStateChange }) {
     };
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
-    window.addEventListener('resize', applyPosition);
+    window.addEventListener('resize', applyLayoutAndPosition);
 
-    // 点球切换展开/收起
+    // 点击封面或贴顶/贴底窄条展开/收起控制面板
     orbBtn.addEventListener('click', () => {
         if (moved) return;
-        updateAlignment();
+        if ((getSettings().displayMode || 'orb') === 'orb') updateAlignment();
         setExpanded(!expanded);
     });
 
-    // 点球外空白处自动收起控制面板
+    sideLyricsEl.addEventListener('click', () => {
+        const mode = getSettings().displayMode || 'orb';
+        if (mode === 'orb') return;
+        setExpanded(!expanded);
+    });
+
+    // 点外部空白处立刻收起控制面板
     window.addEventListener('pointerdown', (e) => {
         if (expanded && !root.contains(e.target)) {
             setExpanded(false);
@@ -279,8 +425,17 @@ function createFloatingOrb({ ui, onStateChange }) {
         player.seekBy(5);
     });
     nextBtn.addEventListener('click', () => {
-        if (!player.currentTrack) return ui.open('library');
+        if (!player.currentTrack) return;
         player.nextTrack();
+    });
+
+    modeBtn.addEventListener('click', () => {
+        const s = getSettings();
+        const idx = MODE_ORDER.indexOf(s.displayMode || 'orb');
+        s.displayMode = MODE_ORDER[(idx + 1) % MODE_ORDER.length];
+        saveSettings();
+        onStateChange();
+        resetCollapseTimer();
     });
 
     lyricsBtn.addEventListener('click', () => {
@@ -302,7 +457,7 @@ function createFloatingOrb({ ui, onStateChange }) {
         onStateChange();
     });
 
-    // 浮窗台词解析缓存与双端渲染（边栏弹出气泡 + 面板内预览）
+    // 浮窗台词缓存与双端渲染
     let cachedScriptKey = '';
     let cachedParsed = { timed: false, cues: [], plainLines: [] };
     let lastRenderSig = '';
@@ -345,8 +500,8 @@ function createFloatingOrb({ ui, onStateChange }) {
         playBtn.innerHTML = playIconHtml;
         orbBadge.innerHTML = playIconHtml;
 
-        // 同步小封面
         const coverUrl = state.album?.coverDataUrl || '';
+        root.classList.toggle('has-cover', Boolean(coverUrl));
         if (coverUrl) {
             if (orbImg.src !== coverUrl) orbImg.src = coverUrl;
             orbImg.style.display = 'block';
@@ -365,7 +520,7 @@ function createFloatingOrb({ ui, onStateChange }) {
 
         if (!track) {
             sig = 'no-track';
-            content = { hint: '点击封面球选曲' };
+            content = { hint: '点击封面选曲' };
         } else {
             const scriptKey = `${track.id}:${track.updatedAt || 0}`;
             if (scriptKey !== cachedScriptKey) {
@@ -379,7 +534,7 @@ function createFloatingOrb({ ui, onStateChange }) {
             if (!cachedParsed.timed) {
                 const hasPlain = cachedParsed.plainLines.length > 0;
                 sig = hasPlain ? `plain:${scriptKey}` : `empty:${scriptKey}`;
-                content = { hint: hasPlain ? '纯文本台本 · 点球展开阅读' : '暂无台本 · 点球导入' };
+                content = { hint: hasPlain ? '纯文本台本 · 点封面打开' : '暂无台本 · 点封面导入' };
             } else {
                 const cues = cachedParsed.cues;
                 let idx = -1;
@@ -417,17 +572,17 @@ function createFloatingOrb({ ui, onStateChange }) {
     ui.dialog.addEventListener('close', () => renderFloatingState(true));
 
     document.body.appendChild(root);
-    applyPosition();
+    applyLayoutAndPosition();
     renderFloatingState(true);
 
     return {
         root,
-        applyPosition,
+        applyLayoutAndPosition,
         renderFloatingState,
     };
 }
 
-async function mountExtensionSettings({ ui, orbCtrl }) {
+async function mountExtensionSettings({ ui, widgetCtrl }) {
     const htmlUrl = new URL('./settings.html', import.meta.url);
     const html = await fetch(htmlUrl).then((r) => r.text());
 
@@ -438,9 +593,11 @@ async function mountExtensionSettings({ ui, orbCtrl }) {
     }
 
     const openBtn = document.querySelector('#st_otome_open_btn');
+    const appearanceBtn = document.querySelector('#st_otome_appearance_btn');
     const capsuleToggle = document.querySelector('#st_otome_capsule_toggle');
     const floatLyricsToggle = document.querySelector('#st_otome_float_lyrics_toggle');
     const resumeToggle = document.querySelector('#st_otome_resume_toggle');
+    const modeSelect = document.querySelector('#st_otome_display_mode');
     const langSelect = document.querySelector('#st_otome_default_bilingual');
     const resetPosBtn = document.querySelector('#st_otome_reset_capsule_btn');
 
@@ -448,20 +605,27 @@ async function mountExtensionSettings({ ui, orbCtrl }) {
         const s = getSettings();
         player.resumeEnabled = Boolean(s.resumePlayback);
 
-        orbCtrl.applyPosition();
-        orbCtrl.renderFloatingState(true);
+        widgetCtrl.applyLayoutAndPosition();
+        widgetCtrl.renderFloatingState(true);
 
         if (capsuleToggle) capsuleToggle.checked = Boolean(s.showCapsule);
         if (floatLyricsToggle) floatLyricsToggle.checked = Boolean(s.showFloatLyrics);
         if (resumeToggle) resumeToggle.checked = Boolean(s.resumePlayback);
+        if (modeSelect) modeSelect.value = s.displayMode || 'orb';
         if (langSelect) langSelect.value = s.bilingualMode || 'bilingual';
     };
 
     syncAllFromSettings();
 
     openBtn?.addEventListener('click', () => {
-        syncThemeContrast(orbCtrl.root, ui.dialog);
+        applyAppearanceVars(widgetCtrl.root, ui.dialog);
         ui.open();
+    });
+
+    appearanceBtn?.addEventListener('click', async () => {
+        applyAppearanceVars(widgetCtrl.root, ui.dialog);
+        await ui.open();
+        ui.openAppearance();
     });
 
     capsuleToggle?.addEventListener('change', () => {
@@ -483,12 +647,18 @@ async function mountExtensionSettings({ ui, orbCtrl }) {
         saveSettings();
     });
 
+    modeSelect?.addEventListener('change', () => {
+        getSettings().displayMode = modeSelect.value;
+        saveSettings();
+        syncAllFromSettings();
+    });
+
     langSelect?.addEventListener('change', () => {
         getSettings().bilingualMode = langSelect.value;
         saveSettings();
         ui._syncLangButton?.();
         ui.renderScript?.();
-        orbCtrl.renderFloatingState(true);
+        widgetCtrl.renderFloatingState(true);
     });
 
     resetPosBtn?.addEventListener('click', () => {
@@ -507,7 +677,7 @@ async function mountExtensionSettings({ ui, orbCtrl }) {
         item.className = 'list-group-item flex-container flexGap5 interactable st-otome-touch-btn';
         item.innerHTML = '<i class="fa-solid fa-headphones"></i><span>乙抓播放器</span>';
         item.addEventListener('click', () => {
-            syncThemeContrast(orbCtrl.root, ui.dialog);
+            applyAppearanceVars(widgetCtrl.root, ui.dialog);
             ui.open();
         });
         wandMenu.appendChild(item);
@@ -517,18 +687,20 @@ async function mountExtensionSettings({ ui, orbCtrl }) {
 }
 
 async function init() {
+    let syncAll = () => {};
+
     const ui = new OtomePlayerUI({
         getSettings,
         saveSettings,
+        onAppearanceChange: () => syncAll(),
     });
 
-    let syncAll = () => {};
-    const orbCtrl = createFloatingOrb({
+    const widgetCtrl = createFloatingWidget({
         ui,
         onStateChange: () => syncAll(),
     });
 
-    syncAll = await mountExtensionSettings({ ui, orbCtrl });
+    syncAll = await mountExtensionSettings({ ui, widgetCtrl });
 
     const ctx = getContextSafe();
     if (ctx?.eventSource && ctx?.event_types?.APP_READY) {
@@ -536,7 +708,7 @@ async function init() {
     }
     if (ctx?.eventSource && ctx?.event_types?.SETTINGS_UPDATED) {
         ctx.eventSource.on(ctx.event_types.SETTINGS_UPDATED, () => {
-            syncThemeContrast(orbCtrl.root, ui.dialog);
+            applyAppearanceVars(widgetCtrl.root, ui.dialog);
         });
     }
     console.log('[ST-OtomePlayer] initialized');
