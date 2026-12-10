@@ -49,29 +49,38 @@
     line-height: 1.45;
 }
 
-/* ---------- 屏幕悬浮迷你胶囊 ---------- */
+/* ---------- 屏幕悬浮迷你胶囊 & 实时浮窗台词 ---------- */
 .st-otome-capsule {
     position: fixed;
-    right: 12px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    z-index: 9998;
+    top: calc(62px + env(safe-area-inset-top, 0px));
+    right: 10px;
+    z-index: 2147483000;
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 4px;
-    max-width: min(260px, 72vw);
-    padding: 5px 8px;
-    border-radius: 999px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.22));
-    background: var(--SmartThemeBlurTintColor, rgba(28, 28, 36, 0.92));
+    max-width: min(320px, 88vw);
+    min-width: 170px;
+    padding: 6px 8px;
+    border-radius: 14px;
+    border: 1px solid var(--SmartThemeQuoteColor, #c084fc);
+    background: var(--SmartThemeChatTintColor, var(--SmartThemeBlurTintColor, rgba(24, 25, 34, 0.94)));
     color: var(--SmartThemeBodyColor, #f2f2f7);
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+    box-sizing: border-box;
 }
 
 .st-otome-capsule.is-hidden {
     display: none !important;
+}
+
+.st-otome-capsule-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
 }
 
 .st-otome-capsule-main {
@@ -83,7 +92,7 @@
     border: none;
     background: transparent;
     color: inherit;
-    padding: 4px 4px;
+    padding: 3px 4px;
     cursor: pointer;
     text-align: left;
 }
@@ -111,8 +120,8 @@
 }
 
 .st-otome-capsule-text {
-    font-size: 12.5px;
-    font-weight: 500;
+    font-size: 12px;
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -120,18 +129,52 @@
 
 .st-otome-capsule-btn {
     flex-shrink: 0;
-    width: 28px;
-    height: 28px;
+    width: 27px;
+    height: 27px;
     border-radius: 50%;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
-    background: rgba(128, 128, 128, 0.16);
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.18));
+    background: rgba(128, 128, 128, 0.18);
     color: inherit;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    font-size: 12px;
+    font-size: 11.5px;
     padding: 0;
+}
+
+.st-otome-capsule-btn.is-active {
+    border-color: var(--SmartThemeQuoteColor, #c084fc);
+    color: var(--SmartThemeQuoteColor, #c084fc);
+}
+
+.st-otome-float-lyrics {
+    border-top: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.14));
+    padding: 5px 4px 2px;
+    cursor: pointer;
+    line-height: 1.42;
+    word-break: break-word;
+}
+
+.st-otome-float-lyrics.is-hidden {
+    display: none;
+}
+
+.st-otome-float-main {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--SmartThemeQuoteColor, #e9d5ff);
+}
+
+.st-otome-float-sub {
+    margin-top: 2px;
+    font-size: 11.5px;
+    opacity: 0.88;
+}
+
+.st-otome-float-hint {
+    font-size: 11.5px;
+    opacity: 0.72;
 }
 
 /* ---------- 顶层播放器 Dialog ---------- */
