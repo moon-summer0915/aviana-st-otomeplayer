@@ -9,24 +9,37 @@
                 <div class="st-otome-settings-actions">
                     <button id="st_otome_open_btn" type="button" class="menu_button st-otome-touch-btn st-otome-primary-btn">
                         <i class="fa-solid fa-headphones"></i>
-                        <span>打开沉浸播放器</span>
+                        <span>打开播放器</span>
+                    </button>
+                    <button id="st_otome_appearance_btn" type="button" class="menu_button st-otome-touch-btn" style="flex:0 0 auto;padding:10px 12px;">
+                        <i class="fa-solid fa-palette"></i>
+                        <span>外观配色</span>
                     </button>
                 </div>
 
                 <label class="checkbox_label st-otome-touch-btn" for="st_otome_capsule_toggle">
                     <input id="st_otome_capsule_toggle" type="checkbox" />
-                    <span>显示悬浮封面球</span>
+                    <span>显示悬浮封面 / 浮窗台词条</span>
                 </label>
 
                 <label class="checkbox_label st-otome-touch-btn" for="st_otome_float_lyrics_toggle">
                     <input id="st_otome_float_lyrics_toggle" type="checkbox" />
-                    <span>悬浮球旁自动弹出实时台词</span>
+                    <span>显示实时台词</span>
                 </label>
 
                 <label class="checkbox_label st-otome-touch-btn" for="st_otome_resume_toggle">
                     <input id="st_otome_resume_toggle" type="checkbox" />
                     <span>自动从上次断点位置继续播放</span>
                 </label>
+
+                <div class="st-otome-setting-row">
+                    <label for="st_otome_display_mode">浮窗显示形态</label>
+                    <select id="st_otome_display_mode" class="text_pole">
+                        <option value="orb">自由悬浮球</option>
+                        <option value="top">固定顶栏下方 (浮于气泡)</option>
+                        <option value="bottom">固定输入框上方 (浮于气泡)</option>
+                    </select>
+                </div>
 
                 <div class="st-otome-setting-row">
                     <label for="st_otome_default_bilingual">默认台本语言</label>
@@ -40,12 +53,12 @@
                 <div class="st-otome-settings-actions">
                     <button id="st_otome_reset_capsule_btn" type="button" class="menu_button st-otome-touch-btn" style="width:100%;">
                         <i class="fa-solid fa-arrows-to-dot"></i>
-                        <span>找回 / 重置悬浮球位置</span>
+                        <span>找回 / 重置浮窗位置</span>
                     </button>
                 </div>
 
                 <small class="st-otome-settings-hint">
-                    使用说明：拖动封面球可放到任意角落；平时仅在球旁弹出台词，点一下封面球即可展开切轨/暂停/快进退操作面板。
+                    三种形态均浮于气泡上方不挤压聊天内容；点击封面即可展开操作面板，5 秒无操作自动收起。
                 </small>
             </div>
         </div>
