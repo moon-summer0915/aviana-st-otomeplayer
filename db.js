@@ -1,6 +1,6 @@
 /**
  * IndexedDB 持久化与临时直连存储模块
- * 严格分离音轨元数据与音频二进制 Blob，避免列表读写或断点保存时卡顿。
+ * 严格分离音轨元数据与音频二进制 Blob，并复用二进制仓库保存本地自定义字体。
  */
 
 const DB_NAME = 'ST_OtomePlayer_DB';
@@ -9,6 +9,7 @@ const DB_VERSION = 1;
 const STORE_ALBUMS = 'albums';
 const STORE_TRACKS = 'tracks';
 const STORE_BLOBS = 'audioBlobs';
+const CUSTOM_FONT_KEY = '__custom_font_blob__';
 
 /** 临时直连音轨仅存内存，刷新/关闭即释放，不写入 IndexedDB */
 const tempTracksMap = new Map();
@@ -126,7 +127,6 @@ export async function saveAlbum(album) {
 }
 
 export async function deleteAlbum(albumId) {
-    // 清理该专辑下的内存临时音轨
     for (const [id, track] of tempTracksMap.entries()) {
         if (track.albumId === albumId) {
             tempTracksMap.delete(id);
@@ -182,11 +182,6 @@ export async function getAllTrackCountsByAlbum() {
     return counts;
 }
 
-/**
- * 导入音频：
- * mode === 'idb'  -> 存入 IndexedDB (tracks + audioBlobs)
- * mode === 'temp' -> 仅存内存 Map，不写 IndexedDB
- */
 export async function importTrack({ albumId, file, title, sortOrder = 0, mode = 'idb' }) {
     const cleanTitle = title || file.name.replace(/\.[^.]+$/, '');
     const track = {
@@ -276,5 +271,38 @@ export async function deleteTrack(track) {
     const tx = db.transaction([STORE_TRACKS, STORE_BLOBS], 'readwrite');
     tx.objectStore(STORE_TRACKS).delete(track.id);
     tx.objectStore(STORE_BLOBS).delete(track.id);
+    await txDone(tx);
+}
+
+/* ==================== 自定义字体 Blob 存储 ==================== */
+
+export async function saveCustomFontBlob(file) {
+    const db = await openDB();
+    const tx = db.transaction(STORE_BLOBS, 'readwrite');
+    tx.objectStore(STORE_BLOBS).put({
+        trackId: CUSTOM_FONT_KEY,
+        blob: file,
+        fileName: file.name,
+        mimeType: file.type || 'font/woff2',
+        size: file.size || 0,
+    });
+    await txDone(tx);
+    return {
+        fileName: file.name,
+        size: file.size || 0,
+    };
+}
+
+export async function getCustomFontBlob() {
+    const db = await openDB();
+    const tx = db.transaction(STORE_BLOBS, 'readonly');
+    const record = await reqToPromise(tx.objectStore(STORE_BLOBS).get(CUSTOM_FONT_KEY));
+    return record?.blob ? record : null;
+}
+
+export async function deleteCustomFontBlob() {
+    const db = await openDB();
+    const tx = db.transaction(STORE_BLOBS, 'readwrite');
+    tx.objectStore(STORE_BLOBS).delete(CUSTOM_FONT_KEY);
     await txDone(tx);
 }
