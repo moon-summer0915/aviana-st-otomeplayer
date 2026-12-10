@@ -1,5 +1,5 @@
 /* =========================================================
-   乙抓播放器 & 滚动台本 - 手机端与酒馆主题适配样式
+   乙抓播放器 & 滚动台本 - 自定义外观 / 旋转封面 / 三态浮窗样式
    ========================================================= */
 
 .st-otome-touch-btn {
@@ -23,11 +23,11 @@
 }
 
 .st-otome-primary-btn {
+    flex: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    width: 100%;
     padding: 10px 14px;
     font-weight: 600;
     border: 1px solid var(--SmartThemeQuoteColor, #a78bfa);
@@ -41,7 +41,7 @@
 }
 
 .st-otome-setting-row select {
-    max-width: 185px;
+    max-width: 195px;
 }
 
 .st-otome-settings-hint {
@@ -49,30 +49,62 @@
     line-height: 1.45;
 }
 
-/* ---------- 悬浮封面球 + 侧边弹出台词 + 点击展开面板 ---------- */
+/* ---------- 三态统一浮窗根节点 ---------- */
 .st-otome-orb-root {
-    --st-otome-surface: rgba(24, 25, 34, 0.94);
+    --st-otome-surface: rgba(24, 25, 34, 0.92);
     --st-otome-surface-text: #f2f2f7;
-    --st-otome-surface-border: rgba(160, 140, 200, 0.45);
-    --st-otome-accent: var(--SmartThemeQuoteColor, #c084fc);
+    --st-otome-surface-sub: #d4d4dc;
+    --st-otome-surface-border: rgba(192, 132, 252, 0.42);
+    --st-otome-accent: #c084fc;
+    --st-otome-font-family: inherit;
+    --st-otome-float-font-size: 13px;
+    --st-otome-float-lines: 2;
 
     position: fixed;
-    top: 110px;
-    right: 10px;
-    width: 46px;
-    height: 46px;
     z-index: 2147483000;
+    font-family: var(--st-otome-font-family);
     user-select: none;
     -webkit-user-select: none;
+    box-sizing: border-box;
 }
 
 .st-otome-orb-root.is-hidden {
     display: none !important;
 }
 
-/* 46x46 封面球本体 */
+/* --- 形态 ①：自由悬浮球 --- */
+.st-otome-orb-root.is-mode-orb {
+    top: 110px;
+    right: 10px;
+    width: 46px;
+    height: 46px;
+}
+
+/* --- 形态 ② & ③：贴顶 / 贴底浮于气泡上（仅封面 + 台词） --- */
+.st-otome-orb-root.is-mode-top,
+.st-otome-orb-root.is-mode-bottom {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: 560px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 5px 12px 5px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--st-otome-surface-border);
+    background: var(--st-otome-surface);
+    color: var(--st-otome-surface-text);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(10px);
+    cursor: pointer;
+}
+
+/* 封面球按钮 */
 .st-otome-orb-btn {
     position: relative;
+    flex-shrink: 0;
     width: 46px;
     height: 46px;
     border-radius: 50%;
@@ -80,7 +112,7 @@
     border: 2px solid var(--st-otome-accent);
     background: var(--st-otome-surface);
     color: var(--st-otome-surface-text);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34);
     overflow: hidden;
     display: flex;
     align-items: center;
@@ -89,32 +121,63 @@
     touch-action: none;
 }
 
+.st-otome-orb-root.is-mode-top .st-otome-orb-btn,
+.st-otome-orb-root.is-mode-bottom .st-otome-orb-btn {
+    width: 36px;
+    height: 36px;
+    box-shadow: none;
+    touch-action: manipulation;
+}
+
+/* 黑胶唱片旋转封面 */
+@keyframes stOtomeVinylSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
 .st-otome-orb-img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
     pointer-events: none;
+    will-change: transform;
 }
 
-.st-otome-orb-fallback {
-    font-size: 18px;
+.st-otome-orb-root.is-spin-enabled .st-otome-orb-img {
+    animation: stOtomeVinylSpin 11s linear infinite;
+    animation-play-state: paused;
+}
+
+.st-otome-orb-root.is-spin-enabled.is-playing .st-otome-orb-img {
+    animation-play-state: running;
+}
+
+/* 唱片中心小圆孔装饰 */
+.st-otome-orb-spindle {
+    display: none;
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--st-otome-surface);
+    border: 1.5px solid var(--st-otome-accent);
     pointer-events: none;
 }
 
-.st-otome-orb-root.is-playing .st-otome-orb-btn {
-    animation: stOtomeOrbGlow 2s ease-in-out infinite;
+.st-otome-orb-root.is-spin-enabled.has-cover .st-otome-orb-spindle {
+    display: block;
 }
 
-@keyframes stOtomeOrbGlow {
-    0%, 100% { box-shadow: 0 0 0 2px rgba(192, 132, 252, 0.25), 0 4px 16px rgba(0, 0, 0, 0.36); }
-    50% { box-shadow: 0 0 0 5px rgba(192, 132, 252, 0.45), 0 4px 18px rgba(0, 0, 0, 0.42); }
+.st-otome-orb-fallback {
+    font-size: 17px;
+    pointer-events: none;
 }
 
 .st-otome-orb-badge {
     position: absolute;
-    right: 2px;
-    bottom: 2px;
+    right: 1px;
+    bottom: 1px;
     width: 14px;
     height: 14px;
     border-radius: 50%;
@@ -128,8 +191,20 @@
     pointer-events: none;
 }
 
-/* 平时：球边上弹出的纯台词气泡（不拦截手势，极简不挡按钮） */
+.st-otome-orb-root.is-mode-top .st-otome-orb-badge,
+.st-otome-orb-root.is-mode-bottom .st-otome-orb-badge {
+    width: 12px;
+    height: 12px;
+    font-size: 6px;
+}
+
+/* 实时台词气泡 */
 .st-otome-orb-lyric-pop {
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+.st-otome-orb-root.is-mode-orb .st-otome-orb-lyric-pop {
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
@@ -142,57 +217,72 @@
     color: var(--st-otome-surface-text);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
     backdrop-filter: blur(8px);
-    line-height: 1.36;
-    word-break: break-word;
     pointer-events: none;
 }
 
-.st-otome-orb-root.is-align-right .st-otome-orb-lyric-pop {
+.st-otome-orb-root.is-mode-orb.is-align-right .st-otome-orb-lyric-pop {
     right: 54px;
     left: auto;
 }
 
-.st-otome-orb-root.is-align-left .st-otome-orb-lyric-pop {
+.st-otome-orb-root.is-mode-orb.is-align-left .st-otome-orb-lyric-pop {
     left: 54px;
     right: auto;
 }
 
-.st-otome-orb-root.is-expanded .st-otome-orb-lyric-pop,
-.st-otome-orb-lyric-pop.is-hidden {
+.st-otome-orb-root.is-mode-orb.is-expanded .st-otome-orb-lyric-pop,
+.st-otome-orb-root.is-mode-orb .st-otome-orb-lyric-pop.is-hidden {
     display: none !important;
 }
 
+.st-otome-orb-root.is-mode-top .st-otome-orb-lyric-pop,
+.st-otome-orb-root.is-mode-bottom .st-otome-orb-lyric-pop {
+    position: static;
+    transform: none;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    pointer-events: auto;
+}
+
 .st-otome-float-main {
-    font-size: 12.5px;
+    font-size: var(--st-otome-float-font-size, 13px);
     font-weight: 700;
     color: var(--st-otome-accent);
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: var(--st-otome-float-lines, 2);
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
 
 .st-otome-float-sub {
-    margin-top: 2px;
-    font-size: 11.5px;
-    opacity: 0.9;
+    margin-top: 1px;
+    font-size: calc(var(--st-otome-float-font-size, 13px) - 1.5px);
+    color: var(--st-otome-surface-sub);
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: var(--st-otome-float-lines, 2);
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
 
 .st-otome-float-hint {
-    font-size: 11.5px;
-    opacity: 0.78;
+    font-size: calc(var(--st-otome-float-font-size, 13px) - 1px);
+    color: var(--st-otome-surface-sub);
+    opacity: 0.82;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-/* 点球后展开的操作控制卡 */
+/* 点封面/窄条后弹出的操作控制面板（5秒无操作自动收起） */
 .st-otome-orb-panel {
     display: none;
     position: absolute;
-    width: min(286px, calc(100vw - 24px));
+    width: min(296px, calc(100vw - 24px));
     padding: 10px;
     border-radius: 14px;
     border: 1px solid var(--st-otome-surface-border);
@@ -209,23 +299,41 @@
     display: flex;
 }
 
-.st-otome-orb-root.is-align-right .st-otome-orb-panel {
+/* 悬浮球模式面板定位 */
+.st-otome-orb-root.is-mode-orb.is-align-right .st-otome-orb-panel {
     right: 0;
     left: auto;
 }
 
-.st-otome-orb-root.is-align-left .st-otome-orb-panel {
+.st-otome-orb-root.is-mode-orb.is-align-left .st-otome-orb-panel {
     left: 0;
     right: auto;
 }
 
-.st-otome-orb-root:not(.is-align-bottom) .st-otome-orb-panel {
+.st-otome-orb-root.is-mode-orb:not(.is-align-bottom) .st-otome-orb-panel {
     top: 54px;
     bottom: auto;
 }
 
-.st-otome-orb-root.is-align-bottom .st-otome-orb-panel {
+.st-otome-orb-root.is-mode-orb.is-align-bottom .st-otome-orb-panel {
     bottom: 54px;
+    top: auto;
+}
+
+/* 贴顶 / 贴底模式面板定位 */
+.st-otome-orb-root.is-mode-top .st-otome-orb-panel {
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    top: calc(100% + 6px);
+    bottom: auto;
+}
+
+.st-otome-orb-root.is-mode-bottom .st-otome-orb-panel {
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    bottom: calc(100% + 6px);
     top: auto;
 }
 
@@ -249,14 +357,14 @@
 .st-otome-panel-time {
     flex-shrink: 0;
     font-size: 11px;
-    opacity: 0.76;
+    opacity: 0.78;
     font-variant-numeric: tabular-nums;
 }
 
 .st-otome-panel-lyrics {
     padding: 6px 8px;
     border-radius: 9px;
-    background: rgba(128, 128, 128, 0.12);
+    background: rgba(128, 128, 128, 0.14);
     line-height: 1.38;
     min-height: 20px;
 }
@@ -290,8 +398,8 @@
 
 .st-otome-panel-foot {
     display: grid;
-    grid-template-columns: 1fr 1fr auto;
-    gap: 6px;
+    grid-template-columns: 1fr 1fr 1fr auto;
+    gap: 5px;
 }
 
 .st-otome-panel-foot-btn {
@@ -300,14 +408,15 @@
     border: 1px solid rgba(128, 128, 128, 0.24);
     background: rgba(128, 128, 128, 0.1);
     color: inherit;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
-    padding: 0 8px;
+    padding: 0 6px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 3px;
     cursor: pointer;
+    white-space: nowrap;
 }
 
 .st-otome-panel-foot-btn.is-active {
@@ -317,6 +426,13 @@
 
 /* ---------- 顶层播放器 Dialog ---------- */
 dialog.st-otome-dialog {
+    --st-otome-surface: rgba(24, 25, 34, 0.97);
+    --st-otome-surface-text: #ececf1;
+    --st-otome-surface-sub: #c8c8d4;
+    --st-otome-surface-border: rgba(255, 255, 255, 0.16);
+    --st-otome-accent: #c084fc;
+    --st-otome-font-family: inherit;
+
     position: fixed;
     inset: 0;
     width: 100vw;
@@ -328,8 +444,9 @@ dialog.st-otome-dialog {
     padding: 0;
     border: none;
     border-radius: 0;
-    color: var(--SmartThemeBodyColor, #ececf1);
-    background-color: var(--SmartThemeChatTintColor, var(--SmartThemeBlurTintColor, #1a1b24));
+    font-family: var(--st-otome-font-family);
+    color: var(--st-otome-surface-text);
+    background-color: var(--st-otome-surface);
     overflow: hidden;
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
@@ -348,7 +465,7 @@ dialog.st-otome-dialog[open] {
         height: min(92dvh, 860px);
         max-height: 92dvh;
         border-radius: 16px;
-        border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.18));
+        border: 1px solid var(--st-otome-surface-border);
     }
 }
 
@@ -359,7 +476,7 @@ dialog.st-otome-dialog[open] {
     width: 100%;
     height: 100%;
     min-height: 0;
-    background: var(--st-otome-dialog-bg, var(--SmartThemeBlurTintColor, rgba(26, 27, 36, 0.96)));
+    background: var(--st-otome-surface);
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
     box-sizing: border-box;
@@ -370,30 +487,30 @@ dialog.st-otome-dialog[open] {
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     padding: 10px 12px;
-    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.14));
+    border-bottom: 1px solid var(--st-otome-surface-border);
 }
 
 .st-otome-icon-btn {
     flex-shrink: 0;
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     border-radius: 10px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.12);
     color: inherit;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    font-size: 15px;
+    font-size: 14px;
     padding: 0;
 }
 
 .st-otome-icon-btn.is-active {
-    border-color: var(--SmartThemeQuoteColor, #c084fc);
-    color: var(--SmartThemeQuoteColor, #c084fc);
+    border-color: var(--st-otome-accent);
+    color: var(--st-otome-accent);
 }
 
 .st-otome-header-title {
@@ -432,8 +549,8 @@ dialog.st-otome-dialog[open] {
 .st-otome-tab-btn {
     border: none;
     border-radius: 8px;
-    padding: 6px 10px;
-    font-size: 12.5px;
+    padding: 6px 9px;
+    font-size: 12px;
     font-weight: 600;
     background: transparent;
     color: inherit;
@@ -443,8 +560,8 @@ dialog.st-otome-dialog[open] {
 
 .st-otome-tab-btn.is-active {
     opacity: 1;
-    background: var(--SmartThemeQuoteColor, #c084fc);
-    color: #111;
+    background: var(--st-otome-accent);
+    color: #fff;
 }
 
 /* ---------- 视图容器 ---------- */
@@ -467,40 +584,40 @@ dialog.st-otome-dialog[open] {
     justify-content: space-between;
     gap: 8px;
     padding: 8px 12px;
-    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.1));
+    border-bottom: 1px solid var(--st-otome-surface-border);
 }
 
 .st-otome-meta-left {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
 }
 
 .st-otome-mini-cover {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
     border-radius: 8px;
     object-fit: cover;
     flex-shrink: 0;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.18);
 }
 
 .st-otome-meta-controls {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-wrap: wrap;
     justify-content: flex-end;
 }
 
 .st-otome-pill-btn {
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.2));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.12);
     color: inherit;
     border-radius: 999px;
-    padding: 5px 10px;
+    padding: 5px 9px;
     font-size: 12px;
     cursor: pointer;
     display: inline-flex;
@@ -509,9 +626,9 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-pill-btn.is-active {
-    border-color: var(--SmartThemeQuoteColor, #c084fc);
-    background: rgba(192, 132, 252, 0.2);
-    color: var(--SmartThemeQuoteColor, #c084fc);
+    border-color: var(--st-otome-accent);
+    background: rgba(128, 128, 128, 0.18);
+    color: var(--st-otome-accent);
     font-weight: 600;
 }
 
@@ -574,13 +691,13 @@ dialog.st-otome-dialog[open] {
 .st-otome-lyric-line.is-active {
     opacity: 1;
     background: rgba(128, 128, 128, 0.14);
-    border-left-color: var(--SmartThemeQuoteColor, #c084fc);
+    border-left-color: var(--st-otome-accent);
 }
 
 .st-otome-lyric-line.is-mark-target {
     opacity: 1;
-    background: rgba(192, 132, 252, 0.18);
-    border-left-color: var(--SmartThemeQuoteColor, #c084fc);
+    background: rgba(128, 128, 128, 0.2);
+    border-left-color: var(--st-otome-accent);
 }
 
 .st-otome-lyric-time {
@@ -596,14 +713,14 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-lyric-line.is-active .st-otome-lyric-main {
-    color: var(--SmartThemeQuoteColor, #e9d5ff);
-    font-weight: 650;
+    color: var(--st-otome-accent);
+    font-weight: 700;
 }
 
 .st-otome-lyric-sub {
     margin-top: 3px;
     font-size: 0.88em;
-    opacity: 0.85;
+    color: var(--st-otome-surface-sub);
 }
 
 .st-otome-txt-block {
@@ -618,9 +735,9 @@ dialog.st-otome-dialog[open] {
     right: 14px;
     bottom: 14px;
     z-index: 4;
-    border: 1px solid var(--SmartThemeQuoteColor, #c084fc);
-    background: var(--SmartThemeBlurTintColor, #1e1f2b);
-    color: var(--SmartThemeBodyColor, #fff);
+    border: 1px solid var(--st-otome-accent);
+    background: var(--st-otome-surface);
+    color: var(--st-otome-surface-text);
     border-radius: 999px;
     padding: 6px 12px;
     font-size: 12px;
@@ -636,7 +753,7 @@ dialog.st-otome-dialog[open] {
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border-top: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.14));
+    border-top: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.12);
 }
 
@@ -645,8 +762,8 @@ dialog.st-otome-dialog[open] {
     padding: 10px 12px;
     border-radius: 10px;
     border: none;
-    background: var(--SmartThemeQuoteColor, #c084fc);
-    color: #111;
+    background: var(--st-otome-accent);
+    color: #fff;
     font-size: 14px;
     font-weight: 700;
     cursor: pointer;
@@ -659,7 +776,7 @@ dialog.st-otome-dialog[open] {
     flex-direction: column;
     gap: 8px;
     padding: 10px 14px 12px;
-    border-top: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.14));
+    border-top: 1px solid var(--st-otome-surface-border);
 }
 
 .st-otome-progress-row {
@@ -679,7 +796,7 @@ dialog.st-otome-dialog[open] {
 .st-otome-range {
     flex: 1;
     height: 24px;
-    accent-color: var(--SmartThemeQuoteColor, #c084fc);
+    accent-color: var(--st-otome-accent);
     cursor: pointer;
     touch-action: none;
 }
@@ -699,7 +816,7 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-chip-btn {
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.18));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.1);
     color: inherit;
     border-radius: 8px;
@@ -709,9 +826,9 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-chip-btn.is-active {
-    border-color: var(--SmartThemeQuoteColor, #c084fc);
-    background: rgba(192, 132, 252, 0.22);
-    color: var(--SmartThemeQuoteColor, #c084fc);
+    border-color: var(--st-otome-accent);
+    background: rgba(128, 128, 128, 0.2);
+    color: var(--st-otome-accent);
     font-weight: 600;
 }
 
@@ -745,8 +862,8 @@ dialog.st-otome-dialog[open] {
     height: 54px;
     border-radius: 50%;
     border: none;
-    background: var(--SmartThemeQuoteColor, #c084fc);
-    color: #111;
+    background: var(--st-otome-accent);
+    color: #fff;
     font-size: 20px;
     display: inline-flex;
     align-items: center;
@@ -796,7 +913,7 @@ dialog.st-otome-dialog[open] {
     gap: 5px;
     padding: 7px;
     border-radius: 12px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.1);
     cursor: pointer;
     text-align: left;
@@ -804,8 +921,8 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-album-card.is-selected {
-    border-color: var(--SmartThemeQuoteColor, #c084fc);
-    background: rgba(192, 132, 252, 0.16);
+    border-color: var(--st-otome-accent);
+    background: rgba(128, 128, 128, 0.2);
 }
 
 .st-otome-album-cover {
@@ -843,7 +960,7 @@ dialog.st-otome-dialog[open] {
 .st-otome-import-btn {
     padding: 10px 8px;
     border-radius: 10px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.2));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.12);
     color: inherit;
     font-size: 12.5px;
@@ -862,7 +979,7 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-btn-idb {
-    border-color: var(--SmartThemeQuoteColor, #c084fc);
+    border-color: var(--st-otome-accent);
 }
 
 .st-otome-track-list {
@@ -878,13 +995,13 @@ dialog.st-otome-dialog[open] {
     gap: 8px;
     padding: 10px;
     border-radius: 12px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.14));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.08);
 }
 
 .st-otome-track-item.is-playing {
-    border-color: var(--SmartThemeQuoteColor, #c084fc);
-    background: rgba(192, 132, 252, 0.14);
+    border-color: var(--st-otome-accent);
+    background: rgba(128, 128, 128, 0.18);
 }
 
 .st-otome-track-main {
@@ -920,12 +1037,12 @@ dialog.st-otome-dialog[open] {
 
 .st-otome-badge-temp {
     background: rgba(245, 158, 11, 0.22);
-    color: #fbbf24;
+    color: #d97706;
 }
 
 .st-otome-badge-script {
     background: rgba(16, 185, 129, 0.2);
-    color: #34d399;
+    color: #059669;
 }
 
 .st-otome-track-actions {
@@ -939,7 +1056,7 @@ dialog.st-otome-dialog[open] {
     width: 30px;
     height: 30px;
     border-radius: 8px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.12);
     color: inherit;
     display: inline-flex;
@@ -950,7 +1067,7 @@ dialog.st-otome-dialog[open] {
     padding: 0;
 }
 
-/* ---------- 内嵌子弹窗 Sheet（不离开 dialog） ---------- */
+/* ---------- 内嵌子弹窗 Sheet & 外观设置 ---------- */
 .st-otome-sheet-backdrop {
     position: absolute;
     inset: 0;
@@ -967,12 +1084,12 @@ dialog.st-otome-dialog[open] {
 
 .st-otome-sheet {
     width: 100%;
-    max-height: 82%;
+    max-height: 85%;
     overflow-y: auto;
     overscroll-behavior: contain;
-    background: var(--st-otome-dialog-bg, var(--SmartThemeBlurTintColor, #1e1f2b));
-    color: var(--SmartThemeBodyColor, #f2f2f7);
-    border-top: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.22));
+    background: var(--st-otome-surface);
+    color: var(--st-otome-surface-text);
+    border-top: 1px solid var(--st-otome-surface-border);
     border-radius: 16px 16px 0 0;
     padding: 16px 16px calc(18px + env(safe-area-inset-bottom, 0px));
     display: flex;
@@ -987,15 +1104,16 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-input,
-.st-otome-textarea {
+.st-otome-textarea,
+.st-otome-select {
     width: 100%;
     box-sizing: border-box;
     border-radius: 10px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.22));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.14);
     color: inherit;
-    padding: 10px;
-    font-size: 14px;
+    padding: 9px 10px;
+    font-size: 13.5px;
     font-family: inherit;
 }
 
@@ -1011,6 +1129,30 @@ dialog.st-otome-dialog[open] {
     gap: 8px;
 }
 
+.st-otome-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.st-otome-appearance-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+}
+
+.st-otome-color-input {
+    width: 46px;
+    height: 30px;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid var(--st-otome-surface-border);
+    background: transparent;
+    cursor: pointer;
+}
+
 .st-otome-sheet-actions {
     display: flex;
     gap: 8px;
@@ -1021,7 +1163,7 @@ dialog.st-otome-dialog[open] {
     flex: 1;
     padding: 10px 12px;
     border-radius: 10px;
-    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.2));
+    border: 1px solid var(--st-otome-surface-border);
     background: rgba(128, 128, 128, 0.16);
     color: inherit;
     font-weight: 600;
@@ -1029,7 +1171,7 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-sheet-actions button.is-primary {
-    border-color: var(--SmartThemeQuoteColor, #c084fc);
-    background: var(--SmartThemeQuoteColor, #c084fc);
-    color: #111;
+    border-color: var(--st-otome-accent);
+    background: var(--st-otome-accent);
+    color: #fff;
 }
