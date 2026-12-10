@@ -1,0 +1,41 @@
+<div id="st_otome_settings" class="st-otome-settings-root">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b>🎧 乙抓播放器 &amp; 滚动台本</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <div class="st-otome-settings-panel">
+                <div class="st-otome-settings-actions">
+                    <button id="st_otome_open_btn" type="button" class="menu_button st-otome-touch-btn st-otome-primary-btn">
+                        <i class="fa-solid fa-headphones"></i>
+                        <span>打开沉浸播放器</span>
+                    </button>
+                </div>
+
+                <label class="checkbox_label st-otome-touch-btn" for="st_otome_capsule_toggle">
+                    <input id="st_otome_capsule_toggle" type="checkbox" />
+                    <span>显示悬浮控制胶囊（关闭弹窗后台播放时推荐开启）</span>
+                </label>
+
+                <label class="checkbox_label st-otome-touch-btn" for="st_otome_resume_toggle">
+                    <input id="st_otome_resume_toggle" type="checkbox" />
+                    <span>自动从上次断点位置继续播放</span>
+                </label>
+
+                <div class="st-otome-setting-row">
+                    <label for="st_otome_default_bilingual">默认台本语言</label>
+                    <select id="st_otome_default_bilingual" class="text_pole">
+                        <option value="bilingual">双语对照</option>
+                        <option value="zh">仅看中文</option>
+                        <option value="ja">仅看日文</option>
+                    </select>
+                </div>
+
+                <small class="st-otome-settings-hint">
+                    支持本地 MP3/M4A/OGG/WAV/FLAC（存库或临时直连播放）与 LRC/SRT/VTT/TXT 滚动台本及边听边打轴。
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
