@@ -1,6 +1,6 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 支持：停靠输入栏上方不遮挡 / 自由拖拽悬浮 / 迷你封面圆球 + 实时台词 + 完整切轨进度控制
+ * 悬浮封面球 + 侧边极简弹台词（不拦截点击）+ 点球展开操作面板
  */
 import { formatTime, parseScript } from './parser.js';
 import { player } from './player.js';
@@ -11,8 +11,6 @@ const EXTENSION_KEY = 'st_otome_player';
 const DEFAULT_SETTINGS = {
     showCapsule: true,
     showFloatLyrics: true,
-    capsuleMode: 'dock', // 'dock' | 'float'
-    capsuleMinimized: false,
     resumePlayback: true,
     bilingualMode: 'bilingual', // 'bilingual' | 'zh' | 'ja'
     fontSize: 16,
@@ -44,7 +42,7 @@ function saveSettings() {
 /**
  * 自动判断当前酒馆主题明暗度，生成高对比、不透字的底色变量
  */
-function syncThemeContrast(capsuleEl, dialogEl) {
+function syncThemeContrast(rootEl, dialogEl) {
     try {
         const bodyColor = getComputedStyle(document.body).color || 'rgb(240, 240, 245)';
         const match = bodyColor.match(/\d+/g);
@@ -55,153 +53,149 @@ function syncThemeContrast(capsuleEl, dialogEl) {
         const isLightTheme = luminance < 140;
 
         if (isLightTheme) {
-            capsuleEl.style.setProperty('--st-otome-surface', 'rgba(250, 248, 243, 0.96)');
-            capsuleEl.style.setProperty('--st-otome-surface-text', '#1e2028');
-            capsuleEl.style.setProperty('--st-otome-surface-border', 'rgba(130, 110, 75, 0.42)');
-            capsuleEl.style.setProperty('--st-otome-accent', '#9a6b16');
+            rootEl.style.setProperty('--st-otome-surface', 'rgba(250, 248, 243, 0.94)');
+            rootEl.style.setProperty('--st-otome-surface-text', '#1e2028');
+            rootEl.style.setProperty('--st-otome-surface-border', 'rgba(130, 110, 75, 0.42)');
+            rootEl.style.setProperty('--st-otome-accent', '#9a6b16');
             dialogEl?.style.setProperty('--st-otome-dialog-bg', 'rgba(249, 247, 242, 0.98)');
         } else {
-            capsuleEl.style.setProperty('--st-otome-surface', 'rgba(22, 23, 32, 0.95)');
-            capsuleEl.style.setProperty('--st-otome-surface-text', '#f2f2f7');
-            capsuleEl.style.setProperty('--st-otome-surface-border', 'rgba(192, 132, 252, 0.42)');
-            capsuleEl.style.setProperty('--st-otome-accent', 'var(--SmartThemeQuoteColor, #c084fc)');
+            rootEl.style.setProperty('--st-otome-surface', 'rgba(22, 23, 32, 0.94)');
+            rootEl.style.setProperty('--st-otome-surface-text', '#f2f2f7');
+            rootEl.style.setProperty('--st-otome-surface-border', 'rgba(192, 132, 252, 0.42)');
+            rootEl.style.setProperty('--st-otome-accent', 'var(--SmartThemeQuoteColor, #c084fc)');
             dialogEl?.style.setProperty('--st-otome-dialog-bg', 'rgba(22, 23, 32, 0.97)');
         }
     } catch {
-        // ignore style compute error
+        // ignore
     }
 }
 
-function createFloatingCapsule({ ui, onStateChange }) {
-    const capsule = document.createElement('div');
-    capsule.id = 'st_otome_capsule';
-    capsule.className = 'st-otome-capsule is-docked';
+function createFloatingOrb({ ui, onStateChange }) {
+    const root = document.createElement('div');
+    root.id = 'st_otome_capsule';
+    root.className = 'st-otome-orb-root is-align-right';
 
     for (const evt of ['pointerdown', 'touchstart', 'mousedown', 'click']) {
-        capsule.addEventListener(evt, (e) => e.stopPropagation());
+        root.addEventListener(evt, (e) => e.stopPropagation());
     }
 
-    capsule.innerHTML = `
-        <div class="st-otome-cap-top">
-            <button type="button" class="st-otome-cap-cover-wrap st-otome-touch-btn" data-cap="cover" title="封面 / 展开">
-                <img class="st-otome-cap-cover" data-ref="capCover" alt="" style="display:none;" />
-                <span class="st-otome-cap-cover-fallback" data-ref="capCoverFallback">
-                    <i class="fa-solid fa-headphones"></i>
-                </span>
-            </button>
+    root.innerHTML = `
+        <button type="button" class="st-otome-orb-btn st-otome-touch-btn" data-orb="toggle" title="点击展开控制 / 拖动移动">
+            <img class="st-otome-orb-img" data-ref="orbImg" alt="" style="display:none;" />
+            <span class="st-otome-orb-fallback" data-ref="orbFallback">
+                <i class="fa-solid fa-headphones"></i>
+            </span>
+            <span class="st-otome-orb-badge" data-ref="orbBadge">
+                <i class="fa-solid fa-play"></i>
+            </span>
+        </button>
 
-            <div class="st-otome-cap-info st-otome-touch-btn" data-cap="open">
-                <div class="st-otome-cap-title-row">
-                    <span class="st-otome-capsule-text" data-ref="capTitle">乙抓播放器</span>
-                    <span class="st-otome-cap-time" data-ref="capTime">00:00 / 00:00</span>
-                </div>
-                <div class="st-otome-float-lyrics" data-ref="floatLyrics"></div>
+        <div class="st-otome-orb-lyric-pop" data-ref="sideLyrics"></div>
+
+        <div class="st-otome-orb-panel" data-ref="orbPanel">
+            <div class="st-otome-panel-head">
+                <div class="st-otome-panel-title" data-ref="panelTitle">乙抓播放器</div>
+                <div class="st-otome-panel-time" data-ref="panelTime">00:00 / 00:00</div>
             </div>
 
-            <div class="st-otome-cap-side-btns">
-                <button type="button" class="st-otome-cap-mini-icon st-otome-touch-btn" data-cap="mode" title="切换停靠/悬浮">
-                    <i class="fa-solid fa-thumbtack"></i>
+            <div class="st-otome-panel-lyrics" data-ref="panelLyrics"></div>
+
+            <div class="st-otome-cap-controls">
+                <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-orb="prev" title="上一轨">
+                    <i class="fa-solid fa-backward-step"></i>
                 </button>
-                <button type="button" class="st-otome-cap-mini-icon st-otome-touch-btn" data-cap="minimize" title="缩成迷你封面球">
-                    <i class="fa-solid fa-compress"></i>
+                <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-orb="back5" title="后退 5 秒">
+                    ↺5s
                 </button>
-                <button type="button" class="st-otome-cap-mini-icon st-otome-touch-btn" data-cap="hide" title="隐藏">
+                <button type="button" class="st-otome-cap-ctrl-btn is-primary st-otome-touch-btn" data-orb="play" title="播放/暂停">
+                    <i class="fa-solid fa-play"></i>
+                </button>
+                <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-orb="fwd5" title="前进 5 秒">
+                    5s↻
+                </button>
+                <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-orb="next" title="下一轨">
+                    <i class="fa-solid fa-forward-step"></i>
+                </button>
+            </div>
+
+            <div class="st-otome-panel-foot">
+                <button type="button" class="st-otome-panel-foot-btn st-otome-touch-btn" data-orb="lyrics">
+                    <i class="fa-solid fa-comment-dots"></i>
+                    <span>边栏台词</span>
+                </button>
+                <button type="button" class="st-otome-panel-foot-btn st-otome-touch-btn" data-orb="open">
+                    <i class="fa-solid fa-expand"></i>
+                    <span>全屏台本</span>
+                </button>
+                <button type="button" class="st-otome-panel-foot-btn st-otome-touch-btn" data-orb="hide" title="隐藏悬浮球">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
         </div>
-
-        <div class="st-otome-cap-controls">
-            <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-cap="prev" title="上一轨">
-                <i class="fa-solid fa-backward-step"></i>
-            </button>
-            <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-cap="back5" title="后退 5 秒">
-                ↺5s
-            </button>
-            <button type="button" class="st-otome-cap-ctrl-btn is-primary st-otome-touch-btn" data-cap="play" title="播放/暂停">
-                <i class="fa-solid fa-play"></i>
-            </button>
-            <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-cap="fwd5" title="前进 5 秒">
-                5s↻
-            </button>
-            <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-cap="next" title="下一轨">
-                <i class="fa-solid fa-forward-step"></i>
-            </button>
-            <button type="button" class="st-otome-cap-ctrl-btn st-otome-touch-btn" data-cap="lyrics" title="开关台词">
-                <i class="fa-solid fa-comment-dots"></i>
-            </button>
-        </div>
     `;
 
-    const q = (sel) => capsule.querySelector(sel);
-    const coverBtn = q('[data-cap="cover"]');
-    const capCover = q('[data-ref="capCover"]');
-    const capCoverFallback = q('[data-ref="capCoverFallback"]');
-    const infoArea = q('[data-cap="open"]');
-    const titleEl = q('[data-ref="capTitle"]');
-    const timeEl = q('[data-ref="capTime"]');
-    const floatLyricsEl = q('[data-ref="floatLyrics"]');
-    const modeBtn = q('[data-cap="mode"]');
-    const minBtn = q('[data-cap="minimize"]');
-    const hideBtn = q('[data-cap="hide"]');
-    const prevBtn = q('[data-cap="prev"]');
-    const back5Btn = q('[data-cap="back5"]');
-    const playBtn = q('[data-cap="play"]');
-    const fwd5Btn = q('[data-cap="fwd5"]');
-    const nextBtn = q('[data-cap="next"]');
-    const lyricsBtn = q('[data-cap="lyrics"]');
+    const q = (sel) => root.querySelector(sel);
+    const orbBtn = q('[data-orb="toggle"]');
+    const orbImg = q('[data-ref="orbImg"]');
+    const orbFallback = q('[data-ref="orbFallback"]');
+    const orbBadge = q('[data-ref="orbBadge"]');
+    const sideLyricsEl = q('[data-ref="sideLyrics"]');
+    const panelTitle = q('[data-ref="panelTitle"]');
+    const panelTime = q('[data-ref="panelTime"]');
+    const panelLyricsEl = q('[data-ref="panelLyrics"]');
 
-    const mountAndPosition = () => {
-        const s = getSettings();
-        const isMin = Boolean(s.capsuleMinimized);
-        const wantDock = !isMin && (s.capsuleMode || 'dock') === 'dock';
+    const prevBtn = q('[data-orb="prev"]');
+    const back5Btn = q('[data-orb="back5"]');
+    const playBtn = q('[data-orb="play"]');
+    const fwd5Btn = q('[data-orb="fwd5"]');
+    const nextBtn = q('[data-orb="next"]');
+    const lyricsBtn = q('[data-orb="lyrics"]');
+    const openBtn = q('[data-orb="open"]');
+    const hideBtn = q('[data-orb="hide"]');
 
-        capsule.classList.toggle('is-hidden', !s.showCapsule);
-        capsule.classList.toggle('is-minimized', isMin);
+    let expanded = false;
 
-        const sheld = document.querySelector('#sheld');
-        const formSheld = document.querySelector('#form_sheld');
-        const canDock = Boolean(sheld && formSheld && formSheld.parentElement === sheld);
-
-        if (wantDock && canDock) {
-            capsule.classList.add('is-docked');
-            capsule.classList.remove('is-floating');
-            capsule.style.left = '';
-            capsule.style.top = '';
-            capsule.style.right = '';
-            capsule.style.bottom = '';
-            if (capsule.parentElement !== sheld || capsule.nextElementSibling !== formSheld) {
-                sheld.insertBefore(capsule, formSheld);
-            }
-            modeBtn.innerHTML = '<i class="fa-solid fa-thumbtack"></i>';
-            modeBtn.title = '当前：停靠不遮挡（点此切为自由悬浮）';
-        } else {
-            capsule.classList.remove('is-docked');
-            capsule.classList.toggle('is-floating', !isMin);
-            if (capsule.parentElement !== document.body) {
-                document.body.appendChild(capsule);
-            }
-            if (!isMin && s.capsulePos && Number.isFinite(s.capsulePos.left) && Number.isFinite(s.capsulePos.top)) {
-                const maxLeft = Math.max(8, window.innerWidth - 200);
-                const maxTop = Math.max(8, window.innerHeight - 100);
-                capsule.style.right = 'auto';
-                capsule.style.bottom = 'auto';
-                capsule.style.left = `${Math.min(maxLeft, Math.max(8, s.capsulePos.left))}px`;
-                capsule.style.top = `${Math.min(maxTop, Math.max(8, s.capsulePos.top))}px`;
-            } else {
-                capsule.style.left = '';
-                capsule.style.top = '';
-                capsule.style.right = '';
-                capsule.style.bottom = '';
-            }
-            modeBtn.innerHTML = '<i class="fa-solid fa-up-down-left-right"></i>';
-            modeBtn.title = '当前：自由悬浮（点此切为停靠不遮挡）';
-        }
-
-        syncThemeContrast(capsule, ui.dialog);
+    const setExpanded = (val) => {
+        expanded = Boolean(val);
+        root.classList.toggle('is-expanded', expanded);
     };
 
-    // 自由悬浮态支持手机拖拽
+    const updateAlignment = () => {
+        const rect = root.getBoundingClientRect();
+        const centerX = rect.width ? (rect.left + rect.width / 2) : (window.innerWidth - 33);
+        const centerY = rect.height ? (rect.top + rect.height / 2) : 133;
+
+        const isRight = centerX > window.innerWidth * 0.5;
+        root.classList.toggle('is-align-right', isRight);
+        root.classList.toggle('is-align-left', !isRight);
+        root.classList.toggle('is-align-bottom', centerY > window.innerHeight * 0.55);
+    };
+
+    const applyPosition = () => {
+        const s = getSettings();
+        root.classList.toggle('is-hidden', !s.showCapsule);
+
+        if (s.capsulePos && Number.isFinite(s.capsulePos.left) && Number.isFinite(s.capsulePos.top)) {
+            const maxLeft = Math.max(8, window.innerWidth - 54);
+            const maxTop = Math.max(48, window.innerHeight - 62);
+            const clampedLeft = Math.min(maxLeft, Math.max(8, s.capsulePos.left));
+            const clampedTop = Math.min(maxTop, Math.max(48, s.capsulePos.top));
+            root.style.right = 'auto';
+            root.style.bottom = 'auto';
+            root.style.left = `${clampedLeft}px`;
+            root.style.top = `${clampedTop}px`;
+        } else {
+            root.style.left = '';
+            root.style.bottom = '';
+            root.style.right = '10px';
+            root.style.top = '110px';
+        }
+
+        updateAlignment();
+        syncThemeContrast(root, ui.dialog);
+    };
+
+    // 自由拖拽封面球
     let dragging = false;
     let moved = false;
     let startX = 0;
@@ -209,12 +203,10 @@ function createFloatingCapsule({ ui, onStateChange }) {
     let origLeft = 0;
     let origTop = 0;
 
-    capsule.addEventListener('pointerdown', (e) => {
-        if (!capsule.classList.contains('is-floating')) return;
-        if (e.target.closest('.st-otome-cap-ctrl-btn') || e.target.closest('.st-otome-cap-mini-icon')) return;
+    orbBtn.addEventListener('pointerdown', (e) => {
         dragging = true;
         moved = false;
-        const rect = capsule.getBoundingClientRect();
+        const rect = root.getBoundingClientRect();
         startX = e.clientX;
         startY = e.clientY;
         origLeft = rect.left;
@@ -228,64 +220,45 @@ function createFloatingCapsule({ ui, onStateChange }) {
         if (!moved && Math.hypot(dx, dy) < 6) return;
         moved = true;
 
-        const maxLeft = Math.max(8, window.innerWidth - capsule.offsetWidth - 8);
-        const maxTop = Math.max(8, window.innerHeight - capsule.offsetHeight - 8);
-        capsule.style.right = 'auto';
-        capsule.style.bottom = 'auto';
-        capsule.style.left = `${Math.min(maxLeft, Math.max(8, origLeft + dx))}px`;
-        capsule.style.top = `${Math.min(maxTop, Math.max(8, origTop + dy))}px`;
+        const maxLeft = Math.max(8, window.innerWidth - 54);
+        const maxTop = Math.max(48, window.innerHeight - 62);
+        root.style.right = 'auto';
+        root.style.bottom = 'auto';
+        root.style.left = `${Math.min(maxLeft, Math.max(8, origLeft + dx))}px`;
+        root.style.top = `${Math.min(maxTop, Math.max(48, origTop + dy))}px`;
+        updateAlignment();
     });
 
     const endDrag = () => {
         if (!dragging) return;
         dragging = false;
         if (moved) {
-            const rect = capsule.getBoundingClientRect();
+            const rect = root.getBoundingClientRect();
             getSettings().capsulePos = { left: Math.round(rect.left), top: Math.round(rect.top) };
             saveSettings();
+            updateAlignment();
             setTimeout(() => { moved = false; }, 60);
         }
     };
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('resize', applyPosition);
 
-    // 按钮事件
-    coverBtn.addEventListener('click', () => {
+    // 点球切换展开/收起
+    orbBtn.addEventListener('click', () => {
         if (moved) return;
-        const s = getSettings();
-        if (s.capsuleMinimized) {
-            s.capsuleMinimized = false;
-            saveSettings();
-            onStateChange();
-            return;
+        updateAlignment();
+        setExpanded(!expanded);
+    });
+
+    // 点球外空白处自动收起控制面板
+    window.addEventListener('pointerdown', (e) => {
+        if (expanded && !root.contains(e.target)) {
+            setExpanded(false);
         }
-        ui.open(player.currentTrack ? 'player' : 'library');
-    });
+    }, { passive: true });
 
-    infoArea.addEventListener('click', () => {
-        if (moved) return;
-        ui.open(player.currentTrack ? 'player' : 'library');
-    });
-
-    modeBtn.addEventListener('click', () => {
-        const s = getSettings();
-        s.capsuleMode = s.capsuleMode === 'dock' ? 'float' : 'dock';
-        saveSettings();
-        onStateChange();
-    });
-
-    minBtn.addEventListener('click', () => {
-        getSettings().capsuleMinimized = true;
-        saveSettings();
-        onStateChange();
-    });
-
-    hideBtn.addEventListener('click', () => {
-        getSettings().showCapsule = false;
-        saveSettings();
-        onStateChange();
-    });
-
+    // 控制面板按钮
     prevBtn.addEventListener('click', () => {
         if (!player.currentTrack) return ui.open('library');
         player.prevTrack();
@@ -295,7 +268,10 @@ function createFloatingCapsule({ ui, onStateChange }) {
         player.seekBy(-5);
     });
     playBtn.addEventListener('click', () => {
-        if (!player.currentTrack) return ui.open('library');
+        if (!player.currentTrack) {
+            setExpanded(false);
+            return ui.open('library');
+        }
         player.togglePlay();
     });
     fwd5Btn.addEventListener('click', () => {
@@ -306,6 +282,7 @@ function createFloatingCapsule({ ui, onStateChange }) {
         if (!player.currentTrack) return ui.open('library');
         player.nextTrack();
     });
+
     lyricsBtn.addEventListener('click', () => {
         const s = getSettings();
         s.showFloatLyrics = !s.showFloatLyrics;
@@ -313,10 +290,44 @@ function createFloatingCapsule({ ui, onStateChange }) {
         onStateChange();
     });
 
-    // 浮窗台词解析缓存与刷新
+    openBtn.addEventListener('click', () => {
+        setExpanded(false);
+        ui.open(player.currentTrack ? 'player' : 'library');
+    });
+
+    hideBtn.addEventListener('click', () => {
+        setExpanded(false);
+        getSettings().showCapsule = false;
+        saveSettings();
+        onStateChange();
+    });
+
+    // 浮窗台词解析缓存与双端渲染（边栏弹出气泡 + 面板内预览）
     let cachedScriptKey = '';
     let cachedParsed = { timed: false, cues: [], plainLines: [] };
     let lastRenderSig = '';
+
+    const writeSubtitleContent = (container, content) => {
+        container.innerHTML = '';
+        if (content.hint) {
+            const hint = document.createElement('div');
+            hint.className = 'st-otome-float-hint';
+            hint.textContent = content.hint;
+            container.appendChild(hint);
+            return;
+        }
+        const mainDiv = document.createElement('div');
+        mainDiv.className = 'st-otome-float-main';
+        mainDiv.textContent = content.main;
+        container.appendChild(mainDiv);
+
+        if (content.sub) {
+            const subDiv = document.createElement('div');
+            subDiv.className = 'st-otome-float-sub';
+            subDiv.textContent = content.sub;
+            container.appendChild(subDiv);
+        }
+    };
 
     const renderFloatingState = (force = false) => {
         const state = player.getState();
@@ -324,116 +335,99 @@ function createFloatingCapsule({ ui, onStateChange }) {
         const showLyrics = Boolean(s.showFloatLyrics);
         const langMode = s.bilingualMode || 'bilingual';
 
-        capsule.classList.toggle('is-playing', state.isPlaying);
-        titleEl.textContent = state.track ? state.track.title : '乙抓播放器';
-        timeEl.textContent = `${formatTime(state.currentTime)} / ${formatTime(state.duration)}`;
-        playBtn.innerHTML = state.isPlaying
+        root.classList.toggle('is-playing', state.isPlaying);
+        panelTitle.textContent = state.track ? state.track.title : '未选择音轨';
+        panelTime.textContent = `${formatTime(state.currentTime)} / ${formatTime(state.duration)}`;
+
+        const playIconHtml = state.isPlaying
             ? '<i class="fa-solid fa-pause"></i>'
             : '<i class="fa-solid fa-play"></i>';
+        playBtn.innerHTML = playIconHtml;
+        orbBadge.innerHTML = playIconHtml;
 
         // 同步小封面
         const coverUrl = state.album?.coverDataUrl || '';
         if (coverUrl) {
-            if (capCover.src !== coverUrl) capCover.src = coverUrl;
-            capCover.style.display = 'block';
-            capCoverFallback.style.display = 'none';
+            if (orbImg.src !== coverUrl) orbImg.src = coverUrl;
+            orbImg.style.display = 'block';
+            orbFallback.style.display = 'none';
         } else {
-            capCover.style.display = 'none';
-            capCoverFallback.style.display = 'inline';
+            orbImg.style.display = 'none';
+            orbFallback.style.display = 'inline';
         }
 
-        floatLyricsEl.classList.toggle('is-hidden', !showLyrics);
+        sideLyricsEl.classList.toggle('is-hidden', !showLyrics);
         lyricsBtn.classList.toggle('is-active', showLyrics);
-        if (!showLyrics) return;
 
         const track = state.track;
+        let content = null;
+        let sig = '';
+
         if (!track) {
-            const sig = 'no-track';
-            if (!force && lastRenderSig === sig) return;
-            lastRenderSig = sig;
-            floatLyricsEl.innerHTML = '';
-            const hint = document.createElement('div');
-            hint.className = 'st-otome-float-hint';
-            hint.textContent = '未播放 · 点此选择本地音声';
-            floatLyricsEl.appendChild(hint);
-            return;
-        }
+            sig = 'no-track';
+            content = { hint: '点击封面球选曲' };
+        } else {
+            const scriptKey = `${track.id}:${track.updatedAt || 0}`;
+            if (scriptKey !== cachedScriptKey) {
+                cachedScriptKey = scriptKey;
+                cachedParsed = track.scriptRaw
+                    ? parseScript(track.scriptRaw, track.scriptFormat)
+                    : { timed: false, cues: [], plainLines: [] };
+                force = true;
+            }
 
-        const scriptKey = `${track.id}:${track.updatedAt || 0}`;
-        if (scriptKey !== cachedScriptKey) {
-            cachedScriptKey = scriptKey;
-            cachedParsed = track.scriptRaw
-                ? parseScript(track.scriptRaw, track.scriptFormat)
-                : { timed: false, cues: [], plainLines: [] };
-            force = true;
-        }
-
-        if (!cachedParsed.timed) {
-            const hasPlain = cachedParsed.plainLines.length > 0;
-            const sig = hasPlain ? `plain:${scriptKey}` : `empty:${scriptKey}`;
-            if (!force && lastRenderSig === sig) return;
-            lastRenderSig = sig;
-            floatLyricsEl.innerHTML = '';
-            const hint = document.createElement('div');
-            hint.className = 'st-otome-float-hint';
-            hint.textContent = hasPlain ? '纯文本台本 · 点此展开阅读' : '暂无台本 · 点此导入台本';
-            floatLyricsEl.appendChild(hint);
-            return;
-        }
-
-        const cues = cachedParsed.cues;
-        let idx = -1;
-        for (let i = 0; i < cues.length; i++) {
-            if (state.currentTime >= cues[i].time - 0.12) {
-                idx = i;
+            if (!cachedParsed.timed) {
+                const hasPlain = cachedParsed.plainLines.length > 0;
+                sig = hasPlain ? `plain:${scriptKey}` : `empty:${scriptKey}`;
+                content = { hint: hasPlain ? '纯文本台本 · 点球展开阅读' : '暂无台本 · 点球导入' };
             } else {
-                break;
+                const cues = cachedParsed.cues;
+                let idx = -1;
+                for (let i = 0; i < cues.length; i++) {
+                    if (state.currentTime >= cues[i].time - 0.12) {
+                        idx = i;
+                    } else {
+                        break;
+                    }
+                }
+                sig = `cue:${scriptKey}:${idx}:${langMode}`;
+                if (idx < 0) {
+                    content = { hint: '♪ ...' };
+                } else {
+                    const cue = cues[idx];
+                    const main = cue.isBilingual
+                        ? (langMode === 'zh' ? cue.zh : cue.ja)
+                        : cue.primary;
+                    const sub = (cue.isBilingual && langMode === 'bilingual' && cue.zh) ? cue.zh : '';
+                    content = { main, sub };
+                }
             }
         }
 
-        const sig = `cue:${scriptKey}:${idx}:${langMode}`;
         if (!force && lastRenderSig === sig) return;
         lastRenderSig = sig;
 
-        floatLyricsEl.innerHTML = '';
-        if (idx < 0) {
-            const hint = document.createElement('div');
-            hint.className = 'st-otome-float-hint';
-            hint.textContent = '（等待台词开始...）';
-            floatLyricsEl.appendChild(hint);
-            return;
-        }
-
-        const cue = cues[idx];
-        const mainDiv = document.createElement('div');
-        mainDiv.className = 'st-otome-float-main';
-        mainDiv.textContent = cue.isBilingual
-            ? (langMode === 'zh' ? cue.zh : cue.ja)
-            : cue.primary;
-        floatLyricsEl.appendChild(mainDiv);
-
-        if (cue.isBilingual && langMode === 'bilingual' && cue.zh) {
-            const subDiv = document.createElement('div');
-            subDiv.className = 'st-otome-float-sub';
-            subDiv.textContent = cue.zh;
-            floatLyricsEl.appendChild(subDiv);
+        writeSubtitleContent(panelLyricsEl, content);
+        if (showLyrics) {
+            writeSubtitleContent(sideLyricsEl, content);
         }
     };
 
     player.subscribe(() => renderFloatingState(false));
     ui.dialog.addEventListener('close', () => renderFloatingState(true));
 
-    mountAndPosition();
+    document.body.appendChild(root);
+    applyPosition();
     renderFloatingState(true);
 
     return {
-        capsule,
-        mountAndPosition,
+        root,
+        applyPosition,
         renderFloatingState,
     };
 }
 
-async function mountExtensionSettings({ ui, capsuleCtrl }) {
+async function mountExtensionSettings({ ui, orbCtrl }) {
     const htmlUrl = new URL('./settings.html', import.meta.url);
     const html = await fetch(htmlUrl).then((r) => r.text());
 
@@ -447,7 +441,6 @@ async function mountExtensionSettings({ ui, capsuleCtrl }) {
     const capsuleToggle = document.querySelector('#st_otome_capsule_toggle');
     const floatLyricsToggle = document.querySelector('#st_otome_float_lyrics_toggle');
     const resumeToggle = document.querySelector('#st_otome_resume_toggle');
-    const modeSelect = document.querySelector('#st_otome_capsule_mode');
     const langSelect = document.querySelector('#st_otome_default_bilingual');
     const resetPosBtn = document.querySelector('#st_otome_reset_capsule_btn');
 
@@ -455,20 +448,19 @@ async function mountExtensionSettings({ ui, capsuleCtrl }) {
         const s = getSettings();
         player.resumeEnabled = Boolean(s.resumePlayback);
 
-        capsuleCtrl.mountAndPosition();
-        capsuleCtrl.renderFloatingState(true);
+        orbCtrl.applyPosition();
+        orbCtrl.renderFloatingState(true);
 
         if (capsuleToggle) capsuleToggle.checked = Boolean(s.showCapsule);
         if (floatLyricsToggle) floatLyricsToggle.checked = Boolean(s.showFloatLyrics);
         if (resumeToggle) resumeToggle.checked = Boolean(s.resumePlayback);
-        if (modeSelect) modeSelect.value = s.capsuleMode || 'dock';
         if (langSelect) langSelect.value = s.bilingualMode || 'bilingual';
     };
 
     syncAllFromSettings();
 
     openBtn?.addEventListener('click', () => {
-        syncThemeContrast(capsuleCtrl.capsule, ui.dialog);
+        syncThemeContrast(orbCtrl.root, ui.dialog);
         ui.open();
     });
 
@@ -491,25 +483,17 @@ async function mountExtensionSettings({ ui, capsuleCtrl }) {
         saveSettings();
     });
 
-    modeSelect?.addEventListener('change', () => {
-        getSettings().capsuleMode = modeSelect.value;
-        getSettings().capsuleMinimized = false;
-        saveSettings();
-        syncAllFromSettings();
-    });
-
     langSelect?.addEventListener('change', () => {
         getSettings().bilingualMode = langSelect.value;
         saveSettings();
         ui._syncLangButton?.();
         ui.renderScript?.();
-        capsuleCtrl.renderFloatingState(true);
+        orbCtrl.renderFloatingState(true);
     });
 
     resetPosBtn?.addEventListener('click', () => {
         const s = getSettings();
         s.capsulePos = null;
-        s.capsuleMinimized = false;
         s.showCapsule = true;
         s.showFloatLyrics = true;
         saveSettings();
@@ -523,7 +507,7 @@ async function mountExtensionSettings({ ui, capsuleCtrl }) {
         item.className = 'list-group-item flex-container flexGap5 interactable st-otome-touch-btn';
         item.innerHTML = '<i class="fa-solid fa-headphones"></i><span>乙抓播放器</span>';
         item.addEventListener('click', () => {
-            syncThemeContrast(capsuleCtrl.capsule, ui.dialog);
+            syncThemeContrast(orbCtrl.root, ui.dialog);
             ui.open();
         });
         wandMenu.appendChild(item);
@@ -539,12 +523,12 @@ async function init() {
     });
 
     let syncAll = () => {};
-    const capsuleCtrl = createFloatingCapsule({
+    const orbCtrl = createFloatingOrb({
         ui,
         onStateChange: () => syncAll(),
     });
 
-    syncAll = await mountExtensionSettings({ ui, capsuleCtrl });
+    syncAll = await mountExtensionSettings({ ui, orbCtrl });
 
     const ctx = getContextSafe();
     if (ctx?.eventSource && ctx?.event_types?.APP_READY) {
@@ -552,7 +536,7 @@ async function init() {
     }
     if (ctx?.eventSource && ctx?.event_types?.SETTINGS_UPDATED) {
         ctx.eventSource.on(ctx.event_types.SETTINGS_UPDATED, () => {
-            syncThemeContrast(capsuleCtrl.capsule, ui.dialog);
+            syncThemeContrast(orbCtrl.root, ui.dialog);
         });
     }
     console.log('[ST-OtomePlayer] initialized');
