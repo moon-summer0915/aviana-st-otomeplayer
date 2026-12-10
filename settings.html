@@ -15,18 +15,26 @@
 
                 <label class="checkbox_label st-otome-touch-btn" for="st_otome_capsule_toggle">
                     <input id="st_otome_capsule_toggle" type="checkbox" />
-                    <span>显示悬浮控制胶囊</span>
+                    <span>显示迷你播放条 / 悬浮胶囊</span>
                 </label>
 
                 <label class="checkbox_label st-otome-touch-btn" for="st_otome_float_lyrics_toggle">
                     <input id="st_otome_float_lyrics_toggle" type="checkbox" />
-                    <span>在悬浮胶囊显示实时浮窗台词</span>
+                    <span>实时显示滚动台词</span>
                 </label>
 
                 <label class="checkbox_label st-otome-touch-btn" for="st_otome_resume_toggle">
                     <input id="st_otome_resume_toggle" type="checkbox" />
                     <span>自动从上次断点位置继续播放</span>
                 </label>
+
+                <div class="st-otome-setting-row">
+                    <label for="st_otome_capsule_mode">播放条显示方式</label>
+                    <select id="st_otome_capsule_mode" class="text_pole">
+                        <option value="dock">停靠输入栏上方 (不遮挡)</option>
+                        <option value="float">自由拖拽悬浮</option>
+                    </select>
+                </div>
 
                 <div class="st-otome-setting-row">
                     <label for="st_otome_default_bilingual">默认台本语言</label>
@@ -40,12 +48,12 @@
                 <div class="st-otome-settings-actions">
                     <button id="st_otome_reset_capsule_btn" type="button" class="menu_button st-otome-touch-btn" style="width:100%;">
                         <i class="fa-solid fa-arrows-to-dot"></i>
-                        <span>找回 / 重置悬浮窗位置</span>
+                        <span>展开 / 重置播放条位置</span>
                     </button>
                 </div>
 
                 <small class="st-otome-settings-hint">
-                    支持本地 MP3/M4A/OGG/WAV/FLAC（存库或临时直连播放）与 LRC/SRT/VTT/TXT 滚动台本及边听边打轴。
+                    提示：「停靠输入栏上方」会自动把聊天内容与播放条上下分开，既看清台词又不挡气泡。
                 </small>
             </div>
         </div>
