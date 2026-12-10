@@ -250,9 +250,9 @@ export class OtomePlayerUI {
                 </div>
 
                 <!-- 隐藏文件选择器 -->
-                <input type="file" data-ref="audioInputIdb" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" multiple style="display:none;" />
-                <input type="file" data-ref="audioInputTemp" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" multiple style="display:none;" />
-                <input type="file" data-ref="scriptInput" accept=".lrc,.srt,.vtt,.txt,text/plain" style="display:none;" />
+                <input type="file" data-ref="audioInputIdb" multiple style="display:none;" />
+                <input type="file" data-ref="audioInputTemp" multiple style="display:none;" />
+                <input type="file" data-ref="scriptInput" style="display:none;" />
                 <input type="file" data-ref="coverInput" accept="image/*" style="display:none;" />
                 <input type="file" data-ref="fontInput" style="display:none;" />
             </div>
