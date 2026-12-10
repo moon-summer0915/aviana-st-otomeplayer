@@ -1,6 +1,6 @@
 /**
  * IndexedDB 持久化与临时直连存储模块
- * 严格分离音轨元数据与音频二进制 Blob，并分别存储日文/中文自定义字体。
+ * 严格分离音轨元数据与音频二进制 Blob，并按 fontId 持久化多个本地自定义字体。
  */
 
 const DB_NAME = 'ST_OtomePlayer_DB';
@@ -16,8 +16,8 @@ const tempBlobsMap = new Map();
 
 let dbPromise = null;
 
-function getFontKey(slot = 'ja') {
-    return slot === 'zh' ? '__custom_font_blob___zh' : '__custom_font_blob___ja';
+function getFontBlobKey(fontId) {
+    return `__font_blob_${fontId}`;
 }
 
 export function generateId(prefix = 'id') {
@@ -277,10 +277,10 @@ export async function deleteTrack(track) {
     await txDone(tx);
 }
 
-/* ==================== 自定义字体 Blob 存储（分日文 / 中文槽位） ==================== */
+/* ==================== 自定义字体 Blob 存储（按 fontId 独立保存） ==================== */
 
-export async function saveCustomFontBlob(file, slot = 'ja') {
-    const key = getFontKey(slot);
+export async function saveCustomFontBlob(file, fontId) {
+    const key = getFontBlobKey(fontId);
     const db = await openDB();
     const tx = db.transaction(STORE_BLOBS, 'readwrite');
     tx.objectStore(STORE_BLOBS).put({
@@ -297,16 +297,16 @@ export async function saveCustomFontBlob(file, slot = 'ja') {
     };
 }
 
-export async function getCustomFontBlob(slot = 'ja') {
-    const key = getFontKey(slot);
+export async function getCustomFontBlob(fontId) {
+    const key = getFontBlobKey(fontId);
     const db = await openDB();
     const tx = db.transaction(STORE_BLOBS, 'readonly');
     const record = await reqToPromise(tx.objectStore(STORE_BLOBS).get(key));
     return record?.blob ? record : null;
 }
 
-export async function deleteCustomFontBlob(slot = 'ja') {
-    const key = getFontKey(slot);
+export async function deleteCustomFontBlob(fontId) {
+    const key = getFontBlobKey(fontId);
     const db = await openDB();
     const tx = db.transaction(STORE_BLOBS, 'readwrite');
     tx.objectStore(STORE_BLOBS).delete(key);
