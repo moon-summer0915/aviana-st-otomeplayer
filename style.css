@@ -1,5 +1,5 @@
 /* =========================================================
-   乙抓播放器 & 滚动台本 - 中日独立字体 / 抽屉避让 / 滑块隔离样式
+   乙抓播放器 & 滚动台本 - 中日独立字体 / 抽屉避让 / 全局表单样式隔离
    ========================================================= */
 
 .st-otome-touch-btn {
@@ -1116,7 +1116,7 @@ dialog.st-otome-dialog[open] {
     padding: 0;
 }
 
-/* ---------- 内嵌子弹窗 Sheet & 外观设置 ---------- */
+/* ---------- 内嵌子弹窗 Sheet & 外观设置（彻底隔离全局表单/下拉框美化） ---------- */
 .st-otome-sheet-backdrop {
     position: absolute;
     inset: 0;
@@ -1156,26 +1156,36 @@ dialog.st-otome-dialog[open] {
     font-weight: 700;
 }
 
-.st-otome-input,
-.st-otome-textarea,
-.st-otome-select {
-    width: 100%;
-    box-sizing: border-box;
-    border-radius: 10px;
-    border: 1px solid var(--st-otome-dialog-border);
-    background-color: var(--st-otome-dialog-surface);
-    color: var(--st-otome-surface-text);
-    padding: 9px 10px;
-    font-size: 13.5px;
+input.st-otome-input,
+textarea.st-otome-textarea,
+select.st-otome-select {
+    width: 100% !important;
+    box-sizing: border-box !important;
+    border-radius: 10px !important;
+    border: 1px solid var(--st-otome-dialog-border) !important;
+    background: var(--st-otome-dialog-surface) !important;
+    background-image: none !important;
+    color: var(--st-otome-surface-text) !important;
+    -webkit-text-fill-color: var(--st-otome-surface-text) !important;
+    box-shadow: none !important;
+    padding: 9px 10px !important;
+    font-size: 13.5px !important;
     font-family: inherit;
+    height: auto !important;
+    margin: 0 !important;
 }
 
-.st-otome-select option {
-    background-color: var(--st-otome-dialog-surface);
-    color: var(--st-otome-surface-text);
+select.st-otome-select {
+    -webkit-appearance: menulist !important;
+    appearance: auto !important;
 }
 
-.st-otome-textarea {
+select.st-otome-select option {
+    background-color: var(--st-otome-dialog-surface) !important;
+    color: var(--st-otome-surface-text) !important;
+}
+
+textarea.st-otome-textarea {
     min-height: 160px;
     resize: vertical;
     line-height: 1.5;
