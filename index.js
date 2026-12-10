@@ -1,6 +1,6 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 功能：黑胶旋转封面 + 悬浮球 / 贴顶 / 贴底三态浮窗（均浮于气泡上方不挤压）+ 5 秒无操作自动收起 + 自定义外观
+ * 功能：黑胶旋转封面 + 三态浮窗（均浮于气泡上方）+ 独立浮窗/边框透明度 + 5 秒无操作自动收起
  */
 import { formatTime, parseScript } from './parser.js';
 import { player } from './player.js';
@@ -13,7 +13,7 @@ const DEFAULT_SETTINGS = {
     showFloatLyrics: true,
     displayMode: 'orb', // 'orb' | 'top' | 'bottom'
     spinCover: true,
-    bottomBarOffset: 6,
+    bottomBarOffset: 8,
     autoCollapseSec: 5,
     resumePlayback: true,
     bilingualMode: 'bilingual', // 'bilingual' | 'zh' | 'ja'
@@ -22,7 +22,8 @@ const DEFAULT_SETTINGS = {
     themePreset: 'auto', // 'auto' | 'paper' | 'night' | 'sakura' | 'salt' | 'custom'
     customStyle: {
         bgColor: '#161722',
-        bgOpacity: 0.94,
+        floatBgOpacity: 0.9,
+        floatBorderOpacity: 0.45,
         textColor: '#f2f2f7',
         subColor: '#c4c4d4',
         accentColor: '#c084fc',
@@ -73,7 +74,7 @@ function saveSettings() {
     ctx?.saveSettingsDebounced?.();
 }
 
-function hexToRgba(hex, alpha = 0.94) {
+function hexToRgba(hex, alpha = 0.9) {
     const clean = String(hex || '#161722').replace('#', '');
     const full = clean.length === 3
         ? clean.split('').map((c) => c + c).join('')
@@ -82,7 +83,7 @@ function hexToRgba(hex, alpha = 0.94) {
     const r = (num >> 16) & 255;
     const g = (num >> 8) & 255;
     const b = num & 255;
-    return `rgba(${r}, ${g}, ${b}, ${Math.min(1, Math.max(0.2, alpha))})`;
+    return `rgba(${r}, ${g}, ${b}, ${Math.min(1, Math.max(0, alpha))})`;
 }
 
 function applyAppearanceVars(rootEl, dialogEl) {
@@ -104,45 +105,56 @@ function applyAppearanceVars(rootEl, dialogEl) {
         palette = isLightTheme
             ? {
                 bgColor: '#faf8f3',
-                bgOpacity: cs.bgOpacity ?? 0.95,
                 textColor: '#1e2028',
                 subColor: '#5c5549',
                 accentColor: '#9a6b16',
             }
             : {
                 bgColor: '#161720',
-                bgOpacity: cs.bgOpacity ?? 0.94,
                 textColor: '#f2f2f7',
                 subColor: '#c4c4d4',
                 accentColor: '#c084fc',
             };
     } else if (THEME_PRESETS[presetKey]) {
-        palette = {
-            ...THEME_PRESETS[presetKey],
-            bgOpacity: cs.bgOpacity ?? THEME_PRESETS[presetKey].bgOpacity,
-        };
+        palette = THEME_PRESETS[presetKey];
     } else {
         palette = cs;
     }
 
-    const surface = hexToRgba(palette.bgColor, palette.bgOpacity ?? 0.94);
-    const border = hexToRgba(palette.accentColor, 0.44);
+    const floatBgAlpha = Number(cs.floatBgOpacity ?? 0.9);
+    const floatBorderAlpha = Number(cs.floatBorderOpacity ?? 0.45);
+
+    const floatSurface = hexToRgba(palette.bgColor, floatBgAlpha);
+    const panelSurface = hexToRgba(palette.bgColor, Math.max(0.93, floatBgAlpha));
+    const dialogSurface = hexToRgba(palette.bgColor, 0.98);
+    const floatBorder = hexToRgba(palette.accentColor, floatBorderAlpha);
+    const dialogBorder = hexToRgba(palette.accentColor, 0.36);
+
     const fontFamily = cs.fontFamily || 'inherit';
     const floatSize = `${cs.floatFontSize ?? 13}px`;
     const floatLines = String(cs.floatMaxLines || 2);
 
-    for (const el of [rootEl, dialogEl]) {
-        if (!el) continue;
-        el.style.setProperty('--st-otome-surface', surface);
-        el.style.setProperty('--st-otome-surface-text', palette.textColor || '#f2f2f7');
-        el.style.setProperty('--st-otome-surface-sub', palette.subColor || '#c4c4d4');
-        el.style.setProperty('--st-otome-surface-border', border);
-        el.style.setProperty('--st-otome-accent', palette.accentColor || '#c084fc');
-        el.style.setProperty('--st-otome-font-family', fontFamily);
-    }
+    rootEl.style.setProperty('--st-otome-surface', floatSurface);
+    rootEl.style.setProperty('--st-otome-panel-surface', panelSurface);
+    rootEl.style.setProperty('--st-otome-surface-text', palette.textColor || '#f2f2f7');
+    rootEl.style.setProperty('--st-otome-surface-sub', palette.subColor || '#c4c4d4');
+    rootEl.style.setProperty('--st-otome-surface-border', floatBorder);
+    rootEl.style.setProperty('--st-otome-accent', palette.accentColor || '#c084fc');
+    rootEl.style.setProperty('--st-otome-font-family', fontFamily);
     rootEl.style.setProperty('--st-otome-float-font-size', floatSize);
     rootEl.style.setProperty('--st-otome-float-lines', floatLines);
+    rootEl.style.setProperty('--st-otome-float-blur', floatBgAlpha <= 0.05 ? 'none' : 'blur(10px)');
+    rootEl.style.setProperty('--st-otome-float-shadow', floatBgAlpha <= 0.05 ? 'none' : '0 4px 16px rgba(0, 0, 0, 0.24)');
     rootEl.classList.toggle('is-spin-enabled', s.spinCover !== false);
+
+    if (dialogEl) {
+        dialogEl.style.setProperty('--st-otome-dialog-surface', dialogSurface);
+        dialogEl.style.setProperty('--st-otome-dialog-border', dialogBorder);
+        dialogEl.style.setProperty('--st-otome-surface-text', palette.textColor || '#f2f2f7');
+        dialogEl.style.setProperty('--st-otome-surface-sub', palette.subColor || '#c4c4d4');
+        dialogEl.style.setProperty('--st-otome-accent', palette.accentColor || '#c084fc');
+        dialogEl.style.setProperty('--st-otome-font-family', fontFamily);
+    }
 }
 
 function createFloatingWidget({ ui, onStateChange }) {
@@ -267,7 +279,6 @@ function createFloatingWidget({ ui, onStateChange }) {
         }
     };
 
-    // 面板内任何操作均续期 5 秒倒计时
     orbPanelEl.addEventListener('pointerdown', () => resetCollapseTimer(), { passive: true });
     orbPanelEl.addEventListener('click', () => resetCollapseTimer());
 
@@ -313,20 +324,29 @@ function createFloatingWidget({ ui, onStateChange }) {
         } else if (mode === 'top') {
             const topAnchor = document.querySelector('#top-settings-holder') || document.querySelector('#top-bar');
             const rect = topAnchor?.getBoundingClientRect();
-            const topPx = (rect && rect.bottom > 10 && rect.bottom < window.innerHeight * 0.4)
+            const topPx = (rect && rect.height > 10 && rect.bottom > 10 && rect.bottom < window.innerHeight * 0.35)
                 ? Math.round(rect.bottom + 4)
                 : 48;
             root.style.top = `${topPx}px`;
             root.style.left = '10px';
             root.style.right = '10px';
         } else if (mode === 'bottom') {
-            const bottomAnchor = document.querySelector('#form_sheld') || document.querySelector('#send_form');
-            const rect = bottomAnchor?.getBoundingClientRect();
-            const offset = Number(s.bottomBarOffset ?? 6);
-            const baseBottom = (rect && rect.top > 120 && rect.top < window.innerHeight)
-                ? (window.innerHeight - rect.top)
-                : 78;
-            root.style.bottom = `${Math.max(10, Math.round(baseBottom + offset))}px`;
+            // 直接测量 #send_form，严格校验坐标必须在屏幕下半区，否则走兜底高度
+            const sendForm = document.querySelector('#send_form');
+            const rect = sendForm?.getBoundingClientRect();
+            const offset = Number(s.bottomBarOffset ?? 8);
+            const isValidBottom = Boolean(
+                rect
+                && rect.height > 20
+                && rect.top >= window.innerHeight * 0.55
+                && rect.top <= window.innerHeight - 16,
+            );
+            const baseBottom = isValidBottom ? (window.innerHeight - rect.top) : 82;
+            const finalBottom = Math.min(
+                Math.round(window.innerHeight * 0.45),
+                Math.max(12, Math.round(baseBottom + offset)),
+            );
+            root.style.bottom = `${finalBottom}px`;
             root.style.left = '10px';
             root.style.right = '10px';
         }
@@ -334,7 +354,7 @@ function createFloatingWidget({ ui, onStateChange }) {
         applyAppearanceVars(root, ui.dialog);
     };
 
-    // 自由拖拽封面球（仅在 orb 模式生效）
+    // 自由拖拽封面球（仅 orb 模式）
     let dragging = false;
     let moved = false;
     let startX = 0;
@@ -384,7 +404,6 @@ function createFloatingWidget({ ui, onStateChange }) {
     window.addEventListener('pointercancel', endDrag);
     window.addEventListener('resize', applyLayoutAndPosition);
 
-    // 点击封面或贴顶/贴底窄条展开/收起控制面板
     orbBtn.addEventListener('click', () => {
         if (moved) return;
         if ((getSettings().displayMode || 'orb') === 'orb') updateAlignment();
@@ -392,19 +411,16 @@ function createFloatingWidget({ ui, onStateChange }) {
     });
 
     sideLyricsEl.addEventListener('click', () => {
-        const mode = getSettings().displayMode || 'orb';
-        if (mode === 'orb') return;
+        if ((getSettings().displayMode || 'orb') === 'orb') return;
         setExpanded(!expanded);
     });
 
-    // 点外部空白处立刻收起控制面板
     window.addEventListener('pointerdown', (e) => {
         if (expanded && !root.contains(e.target)) {
             setExpanded(false);
         }
     }, { passive: true });
 
-    // 控制面板按钮
     prevBtn.addEventListener('click', () => {
         if (!player.currentTrack) return ui.open('library');
         player.prevTrack();
@@ -569,7 +585,11 @@ function createFloatingWidget({ ui, onStateChange }) {
     };
 
     player.subscribe(() => renderFloatingState(false));
-    ui.dialog.addEventListener('close', () => renderFloatingState(true));
+    ui.dialog.addEventListener('close', () => {
+        applyLayoutAndPosition();
+        setTimeout(applyLayoutAndPosition, 160);
+        renderFloatingState(true);
+    });
 
     document.body.appendChild(root);
     applyLayoutAndPosition();
@@ -704,7 +724,10 @@ async function init() {
 
     const ctx = getContextSafe();
     if (ctx?.eventSource && ctx?.event_types?.APP_READY) {
-        ctx.eventSource.on(ctx.event_types.APP_READY, () => syncAll());
+        ctx.eventSource.on(ctx.event_types.APP_READY, () => {
+            syncAll();
+            setTimeout(syncAll, 300);
+        });
     }
     if (ctx?.eventSource && ctx?.event_types?.SETTINGS_UPDATED) {
         ctx.eventSource.on(ctx.event_types.SETTINGS_UPDATED, () => {
