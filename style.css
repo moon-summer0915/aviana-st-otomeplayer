@@ -1,5 +1,5 @@
 /* =========================================================
-   乙抓播放器 & 滚动台本 - 抽屉避让 / 滑块修复 / 双态浮窗样式
+   乙抓播放器 & 滚动台本 - 中日独立字体 / 抽屉避让 / 滑块隔离样式
    ========================================================= */
 
 .st-otome-touch-btn {
@@ -7,6 +7,14 @@
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
+}
+
+.st-otome-lang-ja {
+    font-family: var(--st-otome-font-ja, inherit);
+}
+
+.st-otome-lang-zh {
+    font-family: var(--st-otome-font-zh, inherit);
 }
 
 /* ---------- 隔离酒馆全局滑块美化 CSS，确保竖向/横向均精准跟手 ---------- */
@@ -125,7 +133,8 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     --st-otome-surface-sub: #d4d4dc;
     --st-otome-surface-border: rgba(192, 132, 252, 0.44);
     --st-otome-accent: #c084fc;
-    --st-otome-font-family: inherit;
+    --st-otome-font-ja: inherit;
+    --st-otome-font-zh: inherit;
     --st-otome-float-font-size: 13px;
     --st-otome-float-lines: 2;
     --st-otome-float-blur: blur(10px);
@@ -133,7 +142,6 @@ input[type="range"].st-otome-range::-moz-range-thumb {
 
     position: fixed;
     z-index: 2500;
-    font-family: var(--st-otome-font-family);
     user-select: none;
     -webkit-user-select: none;
     box-sizing: border-box;
@@ -144,13 +152,11 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     display: none !important;
 }
 
-/* 当酒馆打开任意顶部抽屉时自动避让，不遮挡抽屉内任何功能按钮 */
 body:has(.drawer-content.openDrawer) .st-otome-orb-root {
     opacity: 0 !important;
     pointer-events: none !important;
 }
 
-/* --- 形态 ①：自由悬浮球 --- */
 .st-otome-orb-root.is-mode-orb {
     top: 110px;
     right: 10px;
@@ -158,7 +164,6 @@ body:has(.drawer-content.openDrawer) .st-otome-orb-root {
     height: 46px;
 }
 
-/* --- 形态 ②：固定顶栏下方（浮于气泡上，仅封面 + 台词） --- */
 .st-otome-orb-root.is-mode-top {
     left: 10px;
     right: 10px;
@@ -178,7 +183,6 @@ body:has(.drawer-content.openDrawer) .st-otome-orb-root {
     cursor: pointer;
 }
 
-/* 封面球按钮 */
 .st-otome-orb-btn {
     position: relative;
     flex-shrink: 0;
@@ -205,7 +209,6 @@ body:has(.drawer-content.openDrawer) .st-otome-orb-root {
     touch-action: manipulation;
 }
 
-/* 黑胶唱片旋转封面 */
 @keyframes stOtomeVinylSpin {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
@@ -229,7 +232,6 @@ body:has(.drawer-content.openDrawer) .st-otome-orb-root {
     animation-play-state: running;
 }
 
-/* 唱片中心小圆孔装饰 */
 .st-otome-orb-spindle {
     display: none;
     position: absolute;
@@ -273,7 +275,6 @@ body:has(.drawer-content.openDrawer) .st-otome-orb-root {
     font-size: 6px;
 }
 
-/* 实时台词气泡 */
 .st-otome-orb-lyric-pop {
     line-height: 1.35;
     word-break: break-word;
@@ -352,7 +353,6 @@ body:has(.drawer-content.openDrawer) .st-otome-orb-root {
     text-overflow: ellipsis;
 }
 
-/* 点封面/窄条后弹出的操作控制面板 */
 .st-otome-orb-panel {
     display: none;
     position: absolute;
@@ -488,14 +488,15 @@ body:has(.drawer-content.openDrawer) .st-otome-orb-root {
     color: var(--st-otome-accent);
 }
 
-/* ---------- 顶层播放器 Dialog（保持实体不透明，不受浮窗透明度影响） ---------- */
+/* ---------- 顶层播放器 Dialog ---------- */
 dialog.st-otome-dialog {
     --st-otome-dialog-surface: rgba(24, 25, 34, 0.98);
     --st-otome-surface-text: #ececf1;
     --st-otome-surface-sub: #c8c8d4;
     --st-otome-dialog-border: rgba(255, 255, 255, 0.16);
     --st-otome-accent: #c084fc;
-    --st-otome-font-family: inherit;
+    --st-otome-font-ja: inherit;
+    --st-otome-font-zh: inherit;
 
     position: fixed;
     inset: 0;
@@ -508,7 +509,6 @@ dialog.st-otome-dialog {
     padding: 0;
     border: none;
     border-radius: 0;
-    font-family: var(--st-otome-font-family);
     color: var(--st-otome-surface-text);
     background-color: var(--st-otome-dialog-surface);
     overflow: hidden;
@@ -546,7 +546,6 @@ dialog.st-otome-dialog[open] {
     box-sizing: border-box;
 }
 
-/* ---------- 顶部导航栏 ---------- */
 .st-otome-header {
     flex-shrink: 0;
     display: flex;
@@ -628,7 +627,6 @@ dialog.st-otome-dialog[open] {
     color: #fff;
 }
 
-/* ---------- 视图容器 ---------- */
 .st-otome-view {
     display: none;
     flex: 1;
@@ -640,7 +638,6 @@ dialog.st-otome-dialog[open] {
     display: flex;
 }
 
-/* ---------- 播放与台本视图：顶部紧凑信息条 ---------- */
 .st-otome-meta-bar {
     flex-shrink: 0;
     display: flex;
@@ -696,7 +693,6 @@ dialog.st-otome-dialog[open] {
     font-weight: 600;
 }
 
-/* ---------- 台本主舞台（高性能无模糊滚动） ---------- */
 .st-otome-script-stage {
     position: relative;
     flex: 1;
@@ -810,7 +806,6 @@ dialog.st-otome-dialog[open] {
     cursor: pointer;
 }
 
-/* ---------- 边听边打轴工作条 ---------- */
 .st-otome-marker-bar {
     flex-shrink: 0;
     display: flex;
@@ -833,7 +828,6 @@ dialog.st-otome-dialog[open] {
     cursor: pointer;
 }
 
-/* ---------- 底部播放控制区 ---------- */
 .st-otome-controls-dock {
     flex-shrink: 0;
     display: flex;
@@ -928,7 +922,6 @@ dialog.st-otome-dialog[open] {
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
-/* ---------- 媒体库视图 ---------- */
 .st-otome-library-scroll {
     flex: 1;
     min-height: 0;
@@ -1231,6 +1224,16 @@ dialog.st-otome-dialog[open] {
     border: 1px solid var(--st-otome-dialog-border);
     background: transparent;
     cursor: pointer;
+}
+
+.st-otome-font-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--st-otome-dialog-border);
+    background: rgba(128, 128, 128, 0.08);
 }
 
 .st-otome-sheet-actions {
