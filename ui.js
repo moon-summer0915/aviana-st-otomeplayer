@@ -4,6 +4,7 @@
 import {
     compressCoverImage,
     deleteAlbum,
+    deleteCustomFontBlob,
     deleteTrack,
     ensureDefaultAlbum,
     generateId,
@@ -11,6 +12,7 @@ import {
     getTracksByAlbum,
     importTrack,
     saveAlbum,
+    saveCustomFontBlob,
     saveTrackOrders,
     updateTrackMeta,
 } from './db.js';
@@ -23,6 +25,8 @@ import {
     prepareTimingLines,
 } from './parser.js';
 import { player } from './player.js';
+
+const KANA_REGEX = /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF]/;
 
 export const THEME_PRESETS = {
     paper: {
@@ -55,10 +59,18 @@ export const THEME_PRESETS = {
     },
 };
 
-const FONT_OPTIONS = [
-    { value: 'inherit', label: '跟随酒馆默认字体' },
-    { value: "'Noto Serif SC', 'Songti SC', 'SimSun', Georgia, serif", label: '优雅衬线体 (宋体/手账风)' },
-    { value: "'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif", label: '清晰无衬线体' },
+const FONT_OPTIONS_JA = [
+    { value: 'inherit', label: '跟随酒馆默认' },
+    { value: "'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', Georgia, serif", label: '日系明朝衬线' },
+    { value: "'Hiragino Kaku Gothic ProN', 'Meiryo', 'Noto Sans JP', sans-serif", label: '日系黑体无衬线' },
+    { value: "'Klee One', 'YuKyokasho', 'UD Digi Kyokasho N-R', serif", label: '日系手写 / 教科书体' },
+];
+
+const FONT_OPTIONS_ZH = [
+    { value: 'inherit', label: '跟随酒馆默认' },
+    { value: "'Noto Serif SC', 'Songti SC', 'SimSun', Georgia, serif", label: '优雅宋体 (手账风)' },
+    { value: "'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif", label: '清晰黑体 (无衬线)' },
+    { value: "'KaiTi', 'STKaiti', 'LXGW WenKai', serif", label: '温柔楷体' },
     { value: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace", label: '等宽印刷体' },
 ];
 
@@ -97,6 +109,7 @@ export class OtomePlayerUI {
         this.timingMode = false;
         this.timingLines = [];
         this.markCursor = 0;
+        this._pendingFontSlot = 'ja';
 
         this._buildDialog();
         this._bindPlayerEvents();
@@ -241,6 +254,7 @@ export class OtomePlayerUI {
                 <input type="file" data-ref="audioInputTemp" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" multiple style="display:none;" />
                 <input type="file" data-ref="scriptInput" accept=".lrc,.srt,.vtt,.txt,text/plain" style="display:none;" />
                 <input type="file" data-ref="coverInput" accept="image/*" style="display:none;" />
+                <input type="file" data-ref="fontInput" style="display:none;" />
             </div>
         `;
 
@@ -267,6 +281,7 @@ export class OtomePlayerUI {
             audioInputTemp: q('[data-ref="audioInputTemp"]'),
             scriptInput: q('[data-ref="scriptInput"]'),
             coverInput: q('[data-ref="coverInput"]'),
+            fontInput: q('[data-ref="fontInput"]'),
             btnLang: q('[data-act="toggle-lang"]'),
             btnTiming: q('[data-act="toggle-timing"]'),
             btnSleep: q('[data-act="sleep"]'),
@@ -344,6 +359,38 @@ export class OtomePlayerUI {
             const fmt = detectScriptFormat(file.name, raw);
             await this._applyScriptToTargetTrack(raw, fmt);
         });
+
+        this.refs.fontInput.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            if (!/\.(ttf|otf|woff2?|ttc)$/i.test(file.name)) {
+                this.showToastSheet('格式提示', '请选择 .ttf / .otf / .woff / .woff2 字体文件。');
+                return;
+            }
+            const slot = this._pendingFontSlot === 'zh' ? 'zh' : 'ja';
+            try {
+                await saveCustomFontBlob(file, slot);
+                const slotCfg = this._getFontSlotCfg(slot);
+                slotCfg.source = 'local';
+                slotCfg.fileName = file.name;
+                this.saveSettings();
+                await this.onAppearanceChange();
+                this._openAppearanceSheet();
+            } catch (err) {
+                this.showToastSheet('导入失败', err?.message || '字体文件保存失败。');
+            }
+        });
+    }
+
+    _getFontSlotCfg(slot) {
+        const s = this.getSettings();
+        if (!s.customStyle) s.customStyle = {};
+        const key = slot === 'zh' ? 'fontZh' : 'fontJa';
+        if (!s.customStyle[key] || typeof s.customStyle[key] !== 'object') {
+            s.customStyle[key] = { source: 'preset', preset: 'inherit', fileName: '', url: '', family: '' };
+        }
+        return s.customStyle[key];
     }
 
     _bindPlayerEvents() {
@@ -761,8 +808,11 @@ export class OtomePlayerUI {
 
                 const textSpan = document.createElement('span');
                 if (cue.isBilingual) {
-                    textSpan.textContent = langMode === 'zh' ? cue.zh : cue.ja;
+                    const isZhOnly = langMode === 'zh';
+                    textSpan.className = isZhOnly ? 'st-otome-lang-zh' : 'st-otome-lang-ja';
+                    textSpan.textContent = isZhOnly ? cue.zh : cue.ja;
                 } else {
+                    textSpan.className = KANA_REGEX.test(cue.primary) ? 'st-otome-lang-ja' : 'st-otome-lang-zh';
                     textSpan.textContent = cue.primary;
                 }
                 mainEl.appendChild(textSpan);
@@ -770,7 +820,7 @@ export class OtomePlayerUI {
 
                 if (cue.isBilingual && langMode === 'bilingual' && cue.zh) {
                     const subEl = document.createElement('div');
-                    subEl.className = 'st-otome-lyric-sub';
+                    subEl.className = 'st-otome-lyric-sub st-otome-lang-zh';
                     subEl.textContent = cue.zh;
                     lineEl.appendChild(subEl);
                 }
@@ -788,9 +838,10 @@ export class OtomePlayerUI {
             });
             this._syncActiveLyric(player.audio.currentTime || 0, true);
         } else {
+            const joined = plainLines.join('\n\n');
             const txtBlock = document.createElement('div');
-            txtBlock.className = 'st-otome-txt-block';
-            txtBlock.textContent = plainLines.join('\n\n');
+            txtBlock.className = `st-otome-txt-block ${KANA_REGEX.test(joined) ? 'st-otome-lang-ja' : 'st-otome-lang-zh'}`;
+            txtBlock.textContent = joined;
             box.appendChild(txtBlock);
         }
     }
@@ -926,6 +977,7 @@ export class OtomePlayerUI {
             main.appendChild(tag);
 
             const txt = document.createElement('span');
+            txt.className = KANA_REGEX.test(item.raw) ? 'st-otome-lang-ja' : 'st-otome-lang-zh';
             txt.textContent = item.raw;
             main.appendChild(txt);
             lineEl.appendChild(main);
@@ -1054,7 +1106,94 @@ export class OtomePlayerUI {
         this._applyFontSize();
     }
 
-    /* ==================== 外观配色与字体设置 Sheet ==================== */
+    /* ==================== 外观配色与中日独立字体 Sheet ==================== */
+
+    _buildFontCard(slot, titleText, presetOptions) {
+        const cfg = this._getFontSlotCfg(slot);
+        const card = document.createElement('div');
+        card.className = 'st-otome-font-card';
+
+        const head = document.createElement('div');
+        head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;';
+        const titleSpan = document.createElement('span');
+        titleSpan.textContent = titleText;
+
+        const statusSpan = document.createElement('span');
+        statusSpan.style.cssText = 'font-weight:400;opacity:0.78;font-size:11.5px;';
+        if (cfg.source === 'local' && cfg.fileName) {
+            statusSpan.textContent = `📁 ${cfg.fileName}`;
+        } else if (cfg.source === 'url' && cfg.url) {
+            statusSpan.textContent = `🔗 外链${cfg.family ? ` (${cfg.family})` : ''}`;
+        } else {
+            statusSpan.textContent = '预设字体';
+        }
+        head.append(titleSpan, statusSpan);
+        card.appendChild(head);
+
+        const sel = document.createElement('select');
+        sel.className = 'st-otome-select';
+        for (const optDef of presetOptions) {
+            const opt = document.createElement('option');
+            opt.value = optDef.value;
+            opt.textContent = optDef.label;
+            sel.appendChild(opt);
+        }
+        sel.value = cfg.preset || 'inherit';
+        sel.addEventListener('change', async () => {
+            cfg.source = 'preset';
+            cfg.preset = sel.value;
+            this.saveSettings();
+            await this.onAppearanceChange();
+            this._openAppearanceSheet();
+        });
+        card.appendChild(sel);
+
+        const btnRow = document.createElement('div');
+        btnRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;';
+
+        const localBtn = document.createElement('button');
+        localBtn.type = 'button';
+        localBtn.className = 'st-otome-chip-btn st-otome-touch-btn';
+        localBtn.style.flex = '1';
+        localBtn.style.padding = '7px 6px';
+        localBtn.textContent = '📁 导入本地字体';
+        localBtn.addEventListener('click', () => {
+            this._pendingFontSlot = slot;
+            this.refs.fontInput.click();
+        });
+
+        const urlBtn = document.createElement('button');
+        urlBtn.type = 'button';
+        urlBtn.className = 'st-otome-chip-btn st-otome-touch-btn';
+        urlBtn.style.flex = '1';
+        urlBtn.style.padding = '7px 6px';
+        urlBtn.textContent = '🔗 粘贴字体外链';
+        urlBtn.addEventListener('click', () => this._openFontUrlSheet(slot));
+
+        btnRow.append(localBtn, urlBtn);
+
+        if (cfg.source === 'local' || cfg.source === 'url') {
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'st-otome-chip-btn st-otome-touch-btn';
+            clearBtn.style.padding = '7px 10px';
+            clearBtn.textContent = '清除';
+            clearBtn.addEventListener('click', async () => {
+                cfg.source = 'preset';
+                cfg.fileName = '';
+                cfg.url = '';
+                cfg.family = '';
+                await deleteCustomFontBlob(slot).catch(() => {});
+                this.saveSettings();
+                await this.onAppearanceChange();
+                this._openAppearanceSheet();
+            });
+            btnRow.appendChild(clearBtn);
+        }
+
+        card.appendChild(btnRow);
+        return card;
+    }
 
     _openAppearanceSheet() {
         this.openSheet((body) => {
@@ -1064,7 +1203,7 @@ export class OtomePlayerUI {
 
             const title = document.createElement('div');
             title.className = 'st-otome-sheet-title';
-            title.textContent = '🎨 外观配色、浮窗透明度与字体';
+            title.textContent = '🎨 外观配色、浮窗透明度与中日字体';
             body.appendChild(title);
 
             const presetGrid = document.createElement('div');
@@ -1186,28 +1325,11 @@ export class OtomePlayerUI {
                 },
             ));
 
-            const fontRow = document.createElement('div');
-            fontRow.className = 'st-otome-appearance-row';
-            const fontLbl = document.createElement('span');
-            fontLbl.textContent = '字体风格';
-            const fontSel = document.createElement('select');
-            fontSel.className = 'st-otome-select';
-            fontSel.style.maxWidth = '195px';
-            for (const f of FONT_OPTIONS) {
-                const opt = document.createElement('option');
-                opt.value = f.value;
-                opt.textContent = f.label;
-                fontSel.appendChild(opt);
-            }
-            fontSel.value = cs.fontFamily || 'inherit';
-            fontSel.addEventListener('change', () => {
-                cs.fontFamily = fontSel.value;
-                this.saveSettings();
-                this.onAppearanceChange();
-            });
-            fontRow.append(fontLbl, fontSel);
-            body.appendChild(fontRow);
+            // 独立日文字体 & 中文字体设置卡
+            body.appendChild(this._buildFontCard('ja', '🇯🇵 日文台词字体', FONT_OPTIONS_JA));
+            body.appendChild(this._buildFontCard('zh', '🇨🇳 中文译文字体', FONT_OPTIONS_ZH));
 
+            // 封面旋转 & 浮窗行数
             const toggleRow = document.createElement('div');
             toggleRow.className = 'st-otome-appearance-row';
             const spinBtn = document.createElement('button');
@@ -1245,6 +1367,60 @@ export class OtomePlayerUI {
             done.addEventListener('click', () => this.closeSheet());
             acts.appendChild(done);
             body.appendChild(acts);
+        });
+    }
+
+    _openFontUrlSheet(slot = 'ja') {
+        const cfg = this._getFontSlotCfg(slot);
+        const langLabel = slot === 'zh' ? '中文译文' : '日文台词';
+
+        this.openSheet((body) => {
+            const title = document.createElement('div');
+            title.className = 'st-otome-sheet-title';
+            title.textContent = `🔗 设置${langLabel}外链字体`;
+
+            const hint = document.createElement('div');
+            hint.style.cssText = 'font-size:12px;opacity:0.8;line-height:1.45;';
+            hint.textContent = '支持字体直链（.woff2/.ttf/.otf）或 Google Fonts / 网字计划等 CSS 样式链接。';
+
+            const urlInput = document.createElement('input');
+            urlInput.type = 'url';
+            urlInput.className = 'st-otome-input';
+            urlInput.placeholder = 'https://... (.woff2 / .ttf 或 CSS 链接)';
+            urlInput.value = cfg.url || '';
+
+            const famInput = document.createElement('input');
+            famInput.type = 'text';
+            famInput.className = 'st-otome-input';
+            famInput.placeholder = '字体名 font-family（仅 CSS 链接自动识别不到时选填）';
+            famInput.value = cfg.family || '';
+
+            const acts = document.createElement('div');
+            acts.className = 'st-otome-sheet-actions';
+
+            const back = document.createElement('button');
+            back.type = 'button';
+            back.className = 'st-otome-touch-btn';
+            back.textContent = '返回';
+            back.addEventListener('click', () => this._openAppearanceSheet());
+
+            const apply = document.createElement('button');
+            apply.type = 'button';
+            apply.className = 'is-primary st-otome-touch-btn';
+            apply.textContent = '加载并应用';
+            apply.addEventListener('click', async () => {
+                const url = urlInput.value.trim();
+                if (!url) return;
+                cfg.source = 'url';
+                cfg.url = url;
+                cfg.family = famInput.value.trim();
+                this.saveSettings();
+                await this.onAppearanceChange();
+                this._openAppearanceSheet();
+            });
+
+            acts.append(back, apply);
+            body.append(title, hint, urlInput, famInput, acts);
         });
     }
 
