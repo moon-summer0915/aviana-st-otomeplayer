@@ -369,11 +369,18 @@ export class OtomePlayerUI {
                 return;
             }
             const slot = this._pendingFontSlot === 'zh' ? 'zh' : 'ja';
+            const fontId = generateId('fnt');
+            const displayName = file.name.replace(/\.[^.]+$/, '') || file.name;
             try {
-                await saveCustomFontBlob(file, slot);
-                const slotCfg = this._getFontSlotCfg(slot);
-                slotCfg.source = 'local';
-                slotCfg.fileName = file.name;
+                await saveCustomFontBlob(file, fontId);
+                const list = this._getSavedFonts();
+                list.push({
+                    id: fontId,
+                    name: displayName,
+                    type: 'local',
+                    fileName: file.name,
+                });
+                this._setFontSelection(slot, `saved:${fontId}`);
                 this.saveSettings();
                 await this.onAppearanceChange();
                 this._openAppearanceSheet();
@@ -383,14 +390,36 @@ export class OtomePlayerUI {
         });
     }
 
-    _getFontSlotCfg(slot) {
+    _getSavedFonts() {
+        const s = this.getSettings();
+        if (!Array.isArray(s.savedFonts)) s.savedFonts = [];
+        return s.savedFonts;
+    }
+
+    _getFontSelection(slot) {
         const s = this.getSettings();
         if (!s.customStyle) s.customStyle = {};
         const key = slot === 'zh' ? 'fontZh' : 'fontJa';
-        if (!s.customStyle[key] || typeof s.customStyle[key] !== 'object') {
-            s.customStyle[key] = { source: 'preset', preset: 'inherit', fileName: '', url: '', family: '' };
+        const raw = s.customStyle[key];
+        if (typeof raw === 'string') {
+            if (raw.startsWith('saved:')) {
+                const fid = raw.slice(6);
+                if (this._getSavedFonts().some((f) => f.id === fid)) return raw;
+                return 'preset:inherit';
+            }
+            if (raw.startsWith('preset:')) return raw;
         }
-        return s.customStyle[key];
+        if (raw && typeof raw === 'object') {
+            return `preset:${raw.preset || 'inherit'}`;
+        }
+        return 'preset:inherit';
+    }
+
+    _setFontSelection(slot, val) {
+        const s = this.getSettings();
+        if (!s.customStyle) s.customStyle = {};
+        const key = slot === 'zh' ? 'fontZh' : 'fontJa';
+        s.customStyle[key] = val;
     }
 
     _bindPlayerEvents() {
@@ -1106,10 +1135,12 @@ export class OtomePlayerUI {
         this._applyFontSize();
     }
 
-    /* ==================== 外观配色与中日独立字体 Sheet ==================== */
+    /* ==================== 外观配色与中日独立字体收藏 Sheet ==================== */
 
     _buildFontCard(slot, titleText, presetOptions) {
-        const cfg = this._getFontSlotCfg(slot);
+        const savedList = this._getSavedFonts();
+        const curVal = this._getFontSelection(slot);
+
         const card = document.createElement('div');
         card.className = 'st-otome-font-card';
 
@@ -1117,31 +1148,40 @@ export class OtomePlayerUI {
         head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;';
         const titleSpan = document.createElement('span');
         titleSpan.textContent = titleText;
-
-        const statusSpan = document.createElement('span');
-        statusSpan.style.cssText = 'font-weight:400;opacity:0.78;font-size:11.5px;';
-        if (cfg.source === 'local' && cfg.fileName) {
-            statusSpan.textContent = `📁 ${cfg.fileName}`;
-        } else if (cfg.source === 'url' && cfg.url) {
-            statusSpan.textContent = `🔗 外链${cfg.family ? ` (${cfg.family})` : ''}`;
-        } else {
-            statusSpan.textContent = '预设字体';
-        }
-        head.append(titleSpan, statusSpan);
+        const countSpan = document.createElement('span');
+        countSpan.style.cssText = 'font-weight:400;opacity:0.74;font-size:11.5px;';
+        countSpan.textContent = savedList.length > 0 ? `已收藏 ${savedList.length} 款` : '可导入/外链收藏';
+        head.append(titleSpan, countSpan);
         card.appendChild(head);
 
         const sel = document.createElement('select');
         sel.className = 'st-otome-select';
+
+        const presetGroup = document.createElement('optgroup');
+        presetGroup.label = '内置预设';
         for (const optDef of presetOptions) {
             const opt = document.createElement('option');
-            opt.value = optDef.value;
+            opt.value = `preset:${optDef.value}`;
             opt.textContent = optDef.label;
-            sel.appendChild(opt);
+            presetGroup.appendChild(opt);
         }
-        sel.value = cfg.preset || 'inherit';
+        sel.appendChild(presetGroup);
+
+        if (savedList.length > 0) {
+            const savedGroup = document.createElement('optgroup');
+            savedGroup.label = '已保存字体（本地 / 外链）';
+            for (const f of savedList) {
+                const opt = document.createElement('option');
+                opt.value = `saved:${f.id}`;
+                opt.textContent = `${f.type === 'local' ? '📁' : '🔗'} ${f.name}`;
+                savedGroup.appendChild(opt);
+            }
+            sel.appendChild(savedGroup);
+        }
+
+        sel.value = curVal;
         sel.addEventListener('change', async () => {
-            cfg.source = 'preset';
-            cfg.preset = sel.value;
+            this._setFontSelection(slot, sel.value);
             this.saveSettings();
             await this.onAppearanceChange();
             this._openAppearanceSheet();
@@ -1156,7 +1196,7 @@ export class OtomePlayerUI {
         localBtn.className = 'st-otome-chip-btn st-otome-touch-btn';
         localBtn.style.flex = '1';
         localBtn.style.padding = '7px 6px';
-        localBtn.textContent = '📁 导入本地字体';
+        localBtn.textContent = '📁 导入新字体';
         localBtn.addEventListener('click', () => {
             this._pendingFontSlot = slot;
             this.refs.fontInput.click();
@@ -1167,28 +1207,33 @@ export class OtomePlayerUI {
         urlBtn.className = 'st-otome-chip-btn st-otome-touch-btn';
         urlBtn.style.flex = '1';
         urlBtn.style.padding = '7px 6px';
-        urlBtn.textContent = '🔗 粘贴字体外链';
+        urlBtn.textContent = '🔗 添加外链';
         urlBtn.addEventListener('click', () => this._openFontUrlSheet(slot));
 
         btnRow.append(localBtn, urlBtn);
 
-        if (cfg.source === 'local' || cfg.source === 'url') {
-            const clearBtn = document.createElement('button');
-            clearBtn.type = 'button';
-            clearBtn.className = 'st-otome-chip-btn st-otome-touch-btn';
-            clearBtn.style.padding = '7px 10px';
-            clearBtn.textContent = '清除';
-            clearBtn.addEventListener('click', async () => {
-                cfg.source = 'preset';
-                cfg.fileName = '';
-                cfg.url = '';
-                cfg.family = '';
-                await deleteCustomFontBlob(slot).catch(() => {});
+        if (curVal.startsWith('saved:')) {
+            const selectedId = curVal.slice(6);
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'st-otome-chip-btn st-otome-touch-btn';
+            delBtn.style.padding = '7px 10px';
+            delBtn.textContent = '🗑 删除';
+            delBtn.title = '从收藏下拉框删除此字体';
+            delBtn.addEventListener('click', async () => {
+                const s = this.getSettings();
+                const entry = (s.savedFonts || []).find((f) => f.id === selectedId);
+                s.savedFonts = (s.savedFonts || []).filter((f) => f.id !== selectedId);
+                if (entry?.type === 'local') {
+                    await deleteCustomFontBlob(entry.id).catch(() => {});
+                }
+                if (this._getFontSelection('ja') === curVal) this._setFontSelection('ja', 'preset:inherit');
+                if (this._getFontSelection('zh') === curVal) this._setFontSelection('zh', 'preset:inherit');
                 this.saveSettings();
                 await this.onAppearanceChange();
                 this._openAppearanceSheet();
             });
-            btnRow.appendChild(clearBtn);
+            btnRow.appendChild(delBtn);
         }
 
         card.appendChild(btnRow);
@@ -1371,29 +1416,31 @@ export class OtomePlayerUI {
     }
 
     _openFontUrlSheet(slot = 'ja') {
-        const cfg = this._getFontSlotCfg(slot);
         const langLabel = slot === 'zh' ? '中文译文' : '日文台词';
 
         this.openSheet((body) => {
             const title = document.createElement('div');
             title.className = 'st-otome-sheet-title';
-            title.textContent = `🔗 设置${langLabel}外链字体`;
+            title.textContent = `🔗 添加${langLabel}外链字体（自动收藏）`;
 
             const hint = document.createElement('div');
             hint.style.cssText = 'font-size:12px;opacity:0.8;line-height:1.45;';
-            hint.textContent = '支持字体直链（.woff2/.ttf/.otf）或 Google Fonts / 网字计划等 CSS 样式链接。';
+            hint.textContent = '支持字体直链（.woff2/.ttf/.otf）或 Google Fonts / 网字计划等 CSS 样式链接，添加后可在下拉框随时切换。';
+
+            const nameInput = document.createElement('input');
+            nameInput.type = 'text';
+            nameInput.className = 'st-otome-input';
+            nameInput.placeholder = '显示名称（选填，例如：霞鹜文楷）';
 
             const urlInput = document.createElement('input');
             urlInput.type = 'url';
             urlInput.className = 'st-otome-input';
             urlInput.placeholder = 'https://... (.woff2 / .ttf 或 CSS 链接)';
-            urlInput.value = cfg.url || '';
 
             const famInput = document.createElement('input');
             famInput.type = 'text';
             famInput.className = 'st-otome-input';
             famInput.placeholder = '字体名 font-family（仅 CSS 链接自动识别不到时选填）';
-            famInput.value = cfg.family || '';
 
             const acts = document.createElement('div');
             acts.className = 'st-otome-sheet-actions';
@@ -1407,20 +1454,32 @@ export class OtomePlayerUI {
             const apply = document.createElement('button');
             apply.type = 'button';
             apply.className = 'is-primary st-otome-touch-btn';
-            apply.textContent = '加载并应用';
+            apply.textContent = '收藏并应用';
             apply.addEventListener('click', async () => {
                 const url = urlInput.value.trim();
                 if (!url) return;
-                cfg.source = 'url';
-                cfg.url = url;
-                cfg.family = famInput.value.trim();
+                const family = famInput.value.trim();
+                const autoName = nameInput.value.trim()
+                    || family
+                    || url.split('/').pop()?.split('?')[0]?.replace(/\.[^.]+$/, '')
+                    || '外链字体';
+
+                const fontId = generateId('fnt');
+                this._getSavedFonts().push({
+                    id: fontId,
+                    name: autoName.slice(0, 32),
+                    type: 'url',
+                    url,
+                    family,
+                });
+                this._setFontSelection(slot, `saved:${fontId}`);
                 this.saveSettings();
                 await this.onAppearanceChange();
                 this._openAppearanceSheet();
             });
 
             acts.append(back, apply);
-            body.append(title, hint, urlInput, famInput, acts);
+            body.append(title, hint, nameInput, urlInput, famInput, acts);
         });
     }
 
