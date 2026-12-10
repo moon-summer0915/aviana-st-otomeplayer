@@ -1,5 +1,5 @@
 /* =========================================================
-   乙抓播放器 & 滚动台本 - 独立浮窗透明度 / 滑块隔离 / 三态浮窗样式
+   乙抓播放器 & 滚动台本 - 抽屉避让 / 滑块修复 / 双态浮窗样式
    ========================================================= */
 
 .st-otome-touch-btn {
@@ -9,13 +9,14 @@
     -webkit-tap-highlight-color: transparent;
 }
 
-/* ---------- 隔离酒馆全局滑块美化 CSS，确保触控位置精准 ---------- */
+/* ---------- 隔离酒馆全局滑块美化 CSS，确保竖向/横向均精准跟手 ---------- */
 input[type="range"].st-otome-range {
     -webkit-appearance: none !important;
     appearance: none !important;
     display: block;
     width: 100%;
     height: 32px !important;
+    min-height: 32px !important;
     margin: 0 !important;
     padding: 0 !important;
     border: none !important;
@@ -25,8 +26,16 @@ input[type="range"].st-otome-range {
     position: static !important;
     cursor: pointer;
     touch-action: none;
+}
+
+.st-otome-progress-row input[type="range"].st-otome-range {
     flex: 1;
     min-width: 0;
+}
+
+.st-otome-range-row input[type="range"].st-otome-range {
+    flex: none !important;
+    width: 100% !important;
 }
 
 input[type="range"].st-otome-range::-webkit-slider-runnable-track {
@@ -108,7 +117,7 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     line-height: 1.45;
 }
 
-/* ---------- 三态统一浮窗根节点 ---------- */
+/* ---------- 双态统一浮窗（低于酒馆抽屉，打开抽屉时自动避让隐藏） ---------- */
 .st-otome-orb-root {
     --st-otome-surface: rgba(24, 25, 34, 0.92);
     --st-otome-panel-surface: rgba(24, 25, 34, 0.96);
@@ -123,15 +132,22 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     --st-otome-float-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
 
     position: fixed;
-    z-index: 2147483000;
+    z-index: 2500;
     font-family: var(--st-otome-font-family);
     user-select: none;
     -webkit-user-select: none;
     box-sizing: border-box;
+    transition: opacity 0.15s ease;
 }
 
 .st-otome-orb-root.is-hidden {
     display: none !important;
+}
+
+/* 当酒馆打开任意顶部抽屉时自动避让，不遮挡抽屉内任何功能按钮 */
+body:has(.drawer-content.openDrawer) .st-otome-orb-root {
+    opacity: 0 !important;
+    pointer-events: none !important;
 }
 
 /* --- 形态 ①：自由悬浮球 --- */
@@ -142,9 +158,8 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     height: 46px;
 }
 
-/* --- 形态 ② & ③：贴顶 / 贴底浮于气泡上（仅封面 + 台词） --- */
-.st-otome-orb-root.is-mode-top,
-.st-otome-orb-root.is-mode-bottom {
+/* --- 形态 ②：固定顶栏下方（浮于气泡上，仅封面 + 台词） --- */
+.st-otome-orb-root.is-mode-top {
     left: 10px;
     right: 10px;
     width: auto;
@@ -183,8 +198,7 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     touch-action: none;
 }
 
-.st-otome-orb-root.is-mode-top .st-otome-orb-btn,
-.st-otome-orb-root.is-mode-bottom .st-otome-orb-btn {
+.st-otome-orb-root.is-mode-top .st-otome-orb-btn {
     width: 36px;
     height: 36px;
     box-shadow: none;
@@ -253,8 +267,7 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     pointer-events: none;
 }
 
-.st-otome-orb-root.is-mode-top .st-otome-orb-badge,
-.st-otome-orb-root.is-mode-bottom .st-otome-orb-badge {
+.st-otome-orb-root.is-mode-top .st-otome-orb-badge {
     width: 12px;
     height: 12px;
     font-size: 6px;
@@ -297,8 +310,7 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     display: none !important;
 }
 
-.st-otome-orb-root.is-mode-top .st-otome-orb-lyric-pop,
-.st-otome-orb-root.is-mode-bottom .st-otome-orb-lyric-pop {
+.st-otome-orb-root.is-mode-top .st-otome-orb-lyric-pop {
     position: static;
     transform: none;
     flex: 1;
@@ -340,7 +352,7 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     text-overflow: ellipsis;
 }
 
-/* 点封面/窄条后弹出的操作控制面板（使用独立不透明底色，保证清晰操作） */
+/* 点封面/窄条后弹出的操作控制面板 */
 .st-otome-orb-panel {
     display: none;
     position: absolute;
@@ -387,14 +399,6 @@ input[type="range"].st-otome-range::-moz-range-thumb {
     margin: 0 auto;
     top: calc(100% + 6px);
     bottom: auto;
-}
-
-.st-otome-orb-root.is-mode-bottom .st-otome-orb-panel {
-    left: 0;
-    right: 0;
-    margin: 0 auto;
-    bottom: calc(100% + 6px);
-    top: auto;
 }
 
 .st-otome-panel-head {
@@ -1150,6 +1154,10 @@ dialog.st-otome-dialog[open] {
     box-sizing: border-box;
 }
 
+.st-otome-sheet > * {
+    flex-shrink: 0;
+}
+
 .st-otome-sheet-title {
     font-size: 15px;
     font-weight: 700;
@@ -1162,11 +1170,16 @@ dialog.st-otome-dialog[open] {
     box-sizing: border-box;
     border-radius: 10px;
     border: 1px solid var(--st-otome-dialog-border);
-    background: rgba(128, 128, 128, 0.14);
-    color: inherit;
+    background-color: var(--st-otome-dialog-surface);
+    color: var(--st-otome-surface-text);
     padding: 9px 10px;
     font-size: 13.5px;
     font-family: inherit;
+}
+
+.st-otome-select option {
+    background-color: var(--st-otome-dialog-surface);
+    color: var(--st-otome-surface-text);
 }
 
 .st-otome-textarea {
@@ -1199,10 +1212,9 @@ dialog.st-otome-dialog[open] {
 .st-otome-range-row {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     padding: 4px 0;
     font-size: 13px;
-    overflow: hidden;
 }
 
 .st-otome-range-head {
