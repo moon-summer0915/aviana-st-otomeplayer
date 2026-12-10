@@ -1,6 +1,6 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 抽屉自动避让 + 中日独立字体（预设/本地/外链）
+ * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 抽屉自动避让 + 中日独立字体收藏库
  */
 import { getCustomFontBlob } from './db.js';
 import { formatTime, parseScript } from './parser.js';
@@ -9,14 +9,6 @@ import { OtomePlayerUI, THEME_PRESETS } from './ui.js';
 
 const EXTENSION_KEY = 'st_otome_player';
 const KANA_REGEX = /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF]/;
-
-const DEFAULT_FONT_SLOT = {
-    source: 'preset', // 'preset' | 'local' | 'url'
-    preset: 'inherit',
-    fileName: '',
-    url: '',
-    family: '',
-};
 
 const DEFAULT_SETTINGS = {
     showCapsule: true,
@@ -29,6 +21,7 @@ const DEFAULT_SETTINGS = {
     fontSize: 16,
     capsulePos: null,
     themePreset: 'auto',
+    savedFonts: [],
     customStyle: {
         bgColor: '#161722',
         floatBgOpacity: 0.9,
@@ -38,8 +31,8 @@ const DEFAULT_SETTINGS = {
         accentColor: '#c084fc',
         floatFontSize: 13,
         floatMaxLines: 2,
-        fontJa: { ...DEFAULT_FONT_SLOT },
-        fontZh: { ...DEFAULT_FONT_SLOT },
+        fontJa: 'preset:inherit',
+        fontZh: 'preset:inherit',
     },
 };
 
@@ -49,10 +42,7 @@ const MODE_LABELS = {
     top: '贴顶',
 };
 
-const fontLoadCache = {
-    ja: { sig: '', family: 'inherit' },
-    zh: { sig: '', family: 'inherit' },
-};
+const loadedFontCache = new Map();
 
 function getContextSafe() {
     return globalThis.SillyTavern?.getContext?.() || null;
@@ -63,45 +53,40 @@ function getSettings() {
     if (!ctx) {
         return {
             ...DEFAULT_SETTINGS,
-            customStyle: {
-                ...DEFAULT_SETTINGS.customStyle,
-                fontJa: { ...DEFAULT_FONT_SLOT },
-                fontZh: { ...DEFAULT_FONT_SLOT },
-            },
+            savedFonts: [],
+            customStyle: { ...DEFAULT_SETTINGS.customStyle },
         };
     }
     if (!ctx.extensionSettings[EXTENSION_KEY]) {
         ctx.extensionSettings[EXTENSION_KEY] = {
             ...DEFAULT_SETTINGS,
-            customStyle: {
-                ...DEFAULT_SETTINGS.customStyle,
-                fontJa: { ...DEFAULT_FONT_SLOT },
-                fontZh: { ...DEFAULT_FONT_SLOT },
-            },
+            savedFonts: [],
+            customStyle: { ...DEFAULT_SETTINGS.customStyle },
         };
     }
     const target = ctx.extensionSettings[EXTENSION_KEY];
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
         if (target[k] === undefined) {
-            target[k] = k === 'customStyle' ? { ...DEFAULT_SETTINGS.customStyle } : v;
+            if (k === 'customStyle') target[k] = { ...DEFAULT_SETTINGS.customStyle };
+            else if (k === 'savedFonts') target[k] = [];
+            else target[k] = v;
         }
     }
+    if (!Array.isArray(target.savedFonts)) target.savedFonts = [];
     if (!target.customStyle || typeof target.customStyle !== 'object') {
         target.customStyle = { ...DEFAULT_SETTINGS.customStyle };
     } else {
         for (const [ck, cv] of Object.entries(DEFAULT_SETTINGS.customStyle)) {
-            if (target.customStyle[ck] === undefined) {
-                target.customStyle[ck] = (ck === 'fontJa' || ck === 'fontZh') ? { ...DEFAULT_FONT_SLOT } : cv;
-            }
+            if (target.customStyle[ck] === undefined) target.customStyle[ck] = cv;
         }
     }
+    // 兼容旧版对象结构迁移
     for (const slotKey of ['fontJa', 'fontZh']) {
-        if (!target.customStyle[slotKey] || typeof target.customStyle[slotKey] !== 'object') {
-            target.customStyle[slotKey] = { ...DEFAULT_FONT_SLOT };
-        } else {
-            for (const [fk, fv] of Object.entries(DEFAULT_FONT_SLOT)) {
-                if (target.customStyle[slotKey][fk] === undefined) target.customStyle[slotKey][fk] = fv;
-            }
+        const val = target.customStyle[slotKey];
+        if (val && typeof val === 'object') {
+            target.customStyle[slotKey] = `preset:${val.preset || 'inherit'}`;
+        } else if (typeof val !== 'string') {
+            target.customStyle[slotKey] = 'preset:inherit';
         }
     }
     if (!MODE_ORDER.includes(target.displayMode)) {
@@ -136,62 +121,64 @@ function replaceDocumentFontFace(face) {
     document.fonts.add(face);
 }
 
-async function resolveSlotFont(slot, cfg) {
-    const source = cfg?.source || 'preset';
-    const sig = `${source}:${cfg?.preset || ''}:${cfg?.fileName || ''}:${cfg?.url || ''}:${cfg?.family || ''}`;
-    if (fontLoadCache[slot].sig === sig) {
-        return fontLoadCache[slot].family;
+async function resolveSelectionFont(selectionVal, savedFonts) {
+    if (!selectionVal || typeof selectionVal !== 'string') return 'inherit';
+    if (selectionVal.startsWith('preset:')) {
+        return selectionVal.slice(7) || 'inherit';
+    }
+    if (!selectionVal.startsWith('saved:')) {
+        return 'inherit';
     }
 
-    const linkId = `st_otome_font_css_${slot}`;
-    const removeCssLink = () => {
-        const old = document.getElementById(linkId);
-        if (old) old.remove();
-    };
+    const fontId = selectionVal.slice(6);
+    const entry = (savedFonts || []).find((f) => f.id === fontId);
+    if (!entry) return 'inherit';
 
-    if (source === 'local') {
-        removeCssLink();
-        const record = await getCustomFontBlob(slot).catch(() => null);
-        if (!record?.blob) {
-            fontLoadCache[slot] = { sig, family: 'inherit' };
-            return 'inherit';
-        }
-        const faceName = slot === 'zh' ? 'ST_Otome_Local_ZH' : 'ST_Otome_Local_JA';
+    const sig = `${entry.type}:${entry.fileName || ''}:${entry.url || ''}:${entry.family || ''}`;
+    const cached = loadedFontCache.get(fontId);
+    if (cached && cached.sig === sig) {
+        return cached.family;
+    }
+
+    if (entry.type === 'local') {
+        const record = await getCustomFontBlob(entry.id).catch(() => null);
+        if (!record?.blob) return 'inherit';
+
+        const faceName = `ST_Otome_Font_${entry.id}`;
         const objectUrl = URL.createObjectURL(record.blob);
         try {
             const face = new FontFace(faceName, `url("${objectUrl}")`);
             await face.load();
             replaceDocumentFontFace(face);
             const fam = `'${faceName}', sans-serif`;
-            fontLoadCache[slot] = { sig, family: fam };
+            loadedFontCache.set(fontId, { sig, family: fam });
             return fam;
         } catch (err) {
-            console.warn(`[ST-OtomePlayer] local font (${slot}) load failed:`, err);
+            console.warn(`[ST-OtomePlayer] local font (${entry.name}) load failed:`, err);
             return 'inherit';
         } finally {
             URL.revokeObjectURL(objectUrl);
         }
     }
 
-    if (source === 'url' && cfg?.url) {
-        const url = cfg.url.trim();
+    if (entry.type === 'url' && entry.url) {
+        const url = entry.url.trim();
         if (/\.(woff2?|ttf|otf|ttc)(\?.*)?$/i.test(url)) {
-            removeCssLink();
-            const faceName = slot === 'zh' ? 'ST_Otome_Remote_ZH' : 'ST_Otome_Remote_JA';
+            const faceName = `ST_Otome_Font_${entry.id}`;
             try {
                 const face = new FontFace(faceName, `url("${url}")`);
                 await face.load();
                 replaceDocumentFontFace(face);
                 const fam = `'${faceName}', sans-serif`;
-                fontLoadCache[slot] = { sig, family: fam };
+                loadedFontCache.set(fontId, { sig, family: fam });
                 return fam;
             } catch (err) {
-                console.warn(`[ST-OtomePlayer] remote font file (${slot}) load failed:`, err);
+                console.warn(`[ST-OtomePlayer] remote font (${entry.name}) load failed:`, err);
                 return 'inherit';
             }
         }
 
-        // CSS 样式外链（如 Google Fonts / 网字计划）
+        const linkId = `st_otome_font_css_${entry.id}`;
         let link = document.getElementById(linkId);
         if (!link) {
             link = document.createElement('link');
@@ -207,7 +194,7 @@ async function resolveSlotFont(slot, cfg) {
             });
         }
 
-        let detectedFamily = (cfg.family || '').trim().replace(/^['"]|['"]$/g, '');
+        let detectedFamily = (entry.family || '').trim().replace(/^['"]|['"]$/g, '');
         if (!detectedFamily) {
             try {
                 const rules = Array.from(link.sheet?.cssRules || []);
@@ -219,7 +206,7 @@ async function resolveSlotFont(slot, cfg) {
                     }
                 }
             } catch {
-                // 跨域 CSS 无法直接读取 cssRules
+                // ignore cross-origin stylesheet restriction
             }
         }
         if (!detectedFamily) {
@@ -233,14 +220,11 @@ async function resolveSlotFont(slot, cfg) {
         }
 
         const fam = detectedFamily ? `'${detectedFamily}', sans-serif` : 'inherit';
-        fontLoadCache[slot] = { sig, family: fam };
+        loadedFontCache.set(fontId, { sig, family: fam });
         return fam;
     }
 
-    removeCssLink();
-    const presetFam = cfg?.preset || 'inherit';
-    fontLoadCache[slot] = { sig, family: presetFam };
-    return presetFam;
+    return 'inherit';
 }
 
 async function applyAppearanceVars(rootEl, dialogEl) {
@@ -310,10 +294,9 @@ async function applyAppearanceVars(rootEl, dialogEl) {
         dialogEl.style.setProperty('--st-otome-accent', palette.accentColor || '#c084fc');
     }
 
-    // 异步加载并应用独立日文 / 中文字体
     const [jaFam, zhFam] = await Promise.all([
-        resolveSlotFont('ja', cs.fontJa),
-        resolveSlotFont('zh', cs.fontZh),
+        resolveSelectionFont(cs.fontJa, s.savedFonts),
+        resolveSelectionFont(cs.fontZh, s.savedFonts),
     ]);
     for (const el of [rootEl, dialogEl]) {
         if (!el) continue;
@@ -499,7 +482,6 @@ function createFloatingWidget({ ui, onStateChange }) {
         return applyAppearanceVars(root, ui.dialog);
     };
 
-    // 自由拖拽封面球（仅 orb 模式）
     let dragging = false;
     let moved = false;
     let startX = 0;
