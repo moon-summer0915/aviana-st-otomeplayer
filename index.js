@@ -1,12 +1,22 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 功能：黑胶旋转封面 + 悬浮球 / 贴顶双态浮窗 + 抽屉自动避让 + 独立浮窗/边框透明度 + 5 秒无操作自动收起
+ * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 抽屉自动避让 + 中日独立字体（预设/本地/外链）
  */
+import { getCustomFontBlob } from './db.js';
 import { formatTime, parseScript } from './parser.js';
 import { player } from './player.js';
 import { OtomePlayerUI, THEME_PRESETS } from './ui.js';
 
 const EXTENSION_KEY = 'st_otome_player';
+const KANA_REGEX = /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF]/;
+
+const DEFAULT_FONT_SLOT = {
+    source: 'preset', // 'preset' | 'local' | 'url'
+    preset: 'inherit',
+    fileName: '',
+    url: '',
+    family: '',
+};
 
 const DEFAULT_SETTINGS = {
     showCapsule: true,
@@ -17,8 +27,8 @@ const DEFAULT_SETTINGS = {
     resumePlayback: true,
     bilingualMode: 'bilingual', // 'bilingual' | 'zh' | 'ja'
     fontSize: 16,
-    capsulePos: null, // { left, top }
-    themePreset: 'auto', // 'auto' | 'paper' | 'night' | 'sakura' | 'salt' | 'custom'
+    capsulePos: null,
+    themePreset: 'auto',
     customStyle: {
         bgColor: '#161722',
         floatBgOpacity: 0.9,
@@ -26,9 +36,10 @@ const DEFAULT_SETTINGS = {
         textColor: '#f2f2f7',
         subColor: '#c4c4d4',
         accentColor: '#c084fc',
-        fontFamily: 'inherit',
         floatFontSize: 13,
         floatMaxLines: 2,
+        fontJa: { ...DEFAULT_FONT_SLOT },
+        fontZh: { ...DEFAULT_FONT_SLOT },
     },
 };
 
@@ -38,17 +49,35 @@ const MODE_LABELS = {
     top: '贴顶',
 };
 
+const fontLoadCache = {
+    ja: { sig: '', family: 'inherit' },
+    zh: { sig: '', family: 'inherit' },
+};
+
 function getContextSafe() {
     return globalThis.SillyTavern?.getContext?.() || null;
 }
 
 function getSettings() {
     const ctx = getContextSafe();
-    if (!ctx) return { ...DEFAULT_SETTINGS, customStyle: { ...DEFAULT_SETTINGS.customStyle } };
+    if (!ctx) {
+        return {
+            ...DEFAULT_SETTINGS,
+            customStyle: {
+                ...DEFAULT_SETTINGS.customStyle,
+                fontJa: { ...DEFAULT_FONT_SLOT },
+                fontZh: { ...DEFAULT_FONT_SLOT },
+            },
+        };
+    }
     if (!ctx.extensionSettings[EXTENSION_KEY]) {
         ctx.extensionSettings[EXTENSION_KEY] = {
             ...DEFAULT_SETTINGS,
-            customStyle: { ...DEFAULT_SETTINGS.customStyle },
+            customStyle: {
+                ...DEFAULT_SETTINGS.customStyle,
+                fontJa: { ...DEFAULT_FONT_SLOT },
+                fontZh: { ...DEFAULT_FONT_SLOT },
+            },
         };
     }
     const target = ctx.extensionSettings[EXTENSION_KEY];
@@ -61,7 +90,18 @@ function getSettings() {
         target.customStyle = { ...DEFAULT_SETTINGS.customStyle };
     } else {
         for (const [ck, cv] of Object.entries(DEFAULT_SETTINGS.customStyle)) {
-            if (target.customStyle[ck] === undefined) target.customStyle[ck] = cv;
+            if (target.customStyle[ck] === undefined) {
+                target.customStyle[ck] = (ck === 'fontJa' || ck === 'fontZh') ? { ...DEFAULT_FONT_SLOT } : cv;
+            }
+        }
+    }
+    for (const slotKey of ['fontJa', 'fontZh']) {
+        if (!target.customStyle[slotKey] || typeof target.customStyle[slotKey] !== 'object') {
+            target.customStyle[slotKey] = { ...DEFAULT_FONT_SLOT };
+        } else {
+            for (const [fk, fv] of Object.entries(DEFAULT_FONT_SLOT)) {
+                if (target.customStyle[slotKey][fk] === undefined) target.customStyle[slotKey][fk] = fv;
+            }
         }
     }
     if (!MODE_ORDER.includes(target.displayMode)) {
@@ -87,7 +127,123 @@ function hexToRgba(hex, alpha = 0.9) {
     return `rgba(${r}, ${g}, ${b}, ${Math.min(1, Math.max(0, alpha))})`;
 }
 
-function applyAppearanceVars(rootEl, dialogEl) {
+function replaceDocumentFontFace(face) {
+    for (const existing of Array.from(document.fonts)) {
+        if (existing.family === face.family) {
+            document.fonts.delete(existing);
+        }
+    }
+    document.fonts.add(face);
+}
+
+async function resolveSlotFont(slot, cfg) {
+    const source = cfg?.source || 'preset';
+    const sig = `${source}:${cfg?.preset || ''}:${cfg?.fileName || ''}:${cfg?.url || ''}:${cfg?.family || ''}`;
+    if (fontLoadCache[slot].sig === sig) {
+        return fontLoadCache[slot].family;
+    }
+
+    const linkId = `st_otome_font_css_${slot}`;
+    const removeCssLink = () => {
+        const old = document.getElementById(linkId);
+        if (old) old.remove();
+    };
+
+    if (source === 'local') {
+        removeCssLink();
+        const record = await getCustomFontBlob(slot).catch(() => null);
+        if (!record?.blob) {
+            fontLoadCache[slot] = { sig, family: 'inherit' };
+            return 'inherit';
+        }
+        const faceName = slot === 'zh' ? 'ST_Otome_Local_ZH' : 'ST_Otome_Local_JA';
+        const objectUrl = URL.createObjectURL(record.blob);
+        try {
+            const face = new FontFace(faceName, `url("${objectUrl}")`);
+            await face.load();
+            replaceDocumentFontFace(face);
+            const fam = `'${faceName}', sans-serif`;
+            fontLoadCache[slot] = { sig, family: fam };
+            return fam;
+        } catch (err) {
+            console.warn(`[ST-OtomePlayer] local font (${slot}) load failed:`, err);
+            return 'inherit';
+        } finally {
+            URL.revokeObjectURL(objectUrl);
+        }
+    }
+
+    if (source === 'url' && cfg?.url) {
+        const url = cfg.url.trim();
+        if (/\.(woff2?|ttf|otf|ttc)(\?.*)?$/i.test(url)) {
+            removeCssLink();
+            const faceName = slot === 'zh' ? 'ST_Otome_Remote_ZH' : 'ST_Otome_Remote_JA';
+            try {
+                const face = new FontFace(faceName, `url("${url}")`);
+                await face.load();
+                replaceDocumentFontFace(face);
+                const fam = `'${faceName}', sans-serif`;
+                fontLoadCache[slot] = { sig, family: fam };
+                return fam;
+            } catch (err) {
+                console.warn(`[ST-OtomePlayer] remote font file (${slot}) load failed:`, err);
+                return 'inherit';
+            }
+        }
+
+        // CSS 样式外链（如 Google Fonts / 网字计划）
+        let link = document.getElementById(linkId);
+        if (!link) {
+            link = document.createElement('link');
+            link.id = linkId;
+            link.rel = 'stylesheet';
+            document.head.appendChild(link);
+        }
+        if (link.href !== url) {
+            await new Promise((resolve) => {
+                link.onload = () => resolve();
+                link.onerror = () => resolve();
+                link.href = url;
+            });
+        }
+
+        let detectedFamily = (cfg.family || '').trim().replace(/^['"]|['"]$/g, '');
+        if (!detectedFamily) {
+            try {
+                const rules = Array.from(link.sheet?.cssRules || []);
+                for (const rule of rules) {
+                    const ff = rule.style?.fontFamily;
+                    if (ff) {
+                        detectedFamily = ff.split(',')[0].trim().replace(/^['"]|['"]$/g, '');
+                        if (detectedFamily) break;
+                    }
+                }
+            } catch {
+                // 跨域 CSS 无法直接读取 cssRules
+            }
+        }
+        if (!detectedFamily) {
+            try {
+                const cssText = await fetch(url).then((r) => (r.ok ? r.text() : ''));
+                const m = cssText.match(/font-family\s*:\s*['"]?([^;'"}]+)/i);
+                if (m?.[1]) detectedFamily = m[1].trim();
+            } catch {
+                // ignore CORS fetch failure
+            }
+        }
+
+        const fam = detectedFamily ? `'${detectedFamily}', sans-serif` : 'inherit';
+        fontLoadCache[slot] = { sig, family: fam };
+        return fam;
+    }
+
+    removeCssLink();
+    const presetFam = cfg?.preset || 'inherit';
+    fontLoadCache[slot] = { sig, family: presetFam };
+    return presetFam;
+}
+
+async function applyAppearanceVars(rootEl, dialogEl) {
     const s = getSettings();
     const cs = s.customStyle || DEFAULT_SETTINGS.customStyle;
     const presetKey = s.themePreset || 'auto';
@@ -131,7 +287,6 @@ function applyAppearanceVars(rootEl, dialogEl) {
     const floatBorder = hexToRgba(palette.accentColor, floatBorderAlpha);
     const dialogBorder = hexToRgba(palette.accentColor, 0.36);
 
-    const fontFamily = cs.fontFamily || 'inherit';
     const floatSize = `${cs.floatFontSize ?? 13}px`;
     const floatLines = String(cs.floatMaxLines || 2);
 
@@ -141,7 +296,6 @@ function applyAppearanceVars(rootEl, dialogEl) {
     rootEl.style.setProperty('--st-otome-surface-sub', palette.subColor || '#c4c4d4');
     rootEl.style.setProperty('--st-otome-surface-border', floatBorder);
     rootEl.style.setProperty('--st-otome-accent', palette.accentColor || '#c084fc');
-    rootEl.style.setProperty('--st-otome-font-family', fontFamily);
     rootEl.style.setProperty('--st-otome-float-font-size', floatSize);
     rootEl.style.setProperty('--st-otome-float-lines', floatLines);
     rootEl.style.setProperty('--st-otome-float-blur', floatBgAlpha <= 0.05 ? 'none' : 'blur(10px)');
@@ -154,7 +308,17 @@ function applyAppearanceVars(rootEl, dialogEl) {
         dialogEl.style.setProperty('--st-otome-surface-text', palette.textColor || '#f2f2f7');
         dialogEl.style.setProperty('--st-otome-surface-sub', palette.subColor || '#c4c4d4');
         dialogEl.style.setProperty('--st-otome-accent', palette.accentColor || '#c084fc');
-        dialogEl.style.setProperty('--st-otome-font-family', fontFamily);
+    }
+
+    // 异步加载并应用独立日文 / 中文字体
+    const [jaFam, zhFam] = await Promise.all([
+        resolveSlotFont('ja', cs.fontJa),
+        resolveSlotFont('zh', cs.fontZh),
+    ]);
+    for (const el of [rootEl, dialogEl]) {
+        if (!el) continue;
+        el.style.setProperty('--st-otome-font-ja', jaFam);
+        el.style.setProperty('--st-otome-font-zh', zhFam);
     }
 }
 
@@ -332,7 +496,7 @@ function createFloatingWidget({ ui, onStateChange }) {
             root.style.right = '10px';
         }
 
-        applyAppearanceVars(root, ui.dialog);
+        return applyAppearanceVars(root, ui.dialog);
     };
 
     // 自由拖拽封面球（仅 orb 模式）
@@ -383,7 +547,7 @@ function createFloatingWidget({ ui, onStateChange }) {
     };
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
-    window.addEventListener('resize', applyLayoutAndPosition);
+    window.addEventListener('resize', () => applyLayoutAndPosition());
 
     orbBtn.addEventListener('click', () => {
         if (moved) return;
@@ -454,7 +618,6 @@ function createFloatingWidget({ ui, onStateChange }) {
         onStateChange();
     });
 
-    // 浮窗台词缓存与双端渲染
     let cachedScriptKey = '';
     let cachedParsed = { timed: false, cues: [], plainLines: [] };
     let lastRenderSig = '';
@@ -469,13 +632,13 @@ function createFloatingWidget({ ui, onStateChange }) {
             return;
         }
         const mainDiv = document.createElement('div');
-        mainDiv.className = 'st-otome-float-main';
+        mainDiv.className = `st-otome-float-main ${content.mainLang === 'zh' ? 'st-otome-lang-zh' : 'st-otome-lang-ja'}`;
         mainDiv.textContent = content.main;
         container.appendChild(mainDiv);
 
         if (content.sub) {
             const subDiv = document.createElement('div');
-            subDiv.className = 'st-otome-float-sub';
+            subDiv.className = 'st-otome-float-sub st-otome-lang-zh';
             subDiv.textContent = content.sub;
             container.appendChild(subDiv);
         }
@@ -550,8 +713,11 @@ function createFloatingWidget({ ui, onStateChange }) {
                     const main = cue.isBilingual
                         ? (langMode === 'zh' ? cue.zh : cue.ja)
                         : cue.primary;
+                    const mainLang = cue.isBilingual
+                        ? (langMode === 'zh' ? 'zh' : 'ja')
+                        : (KANA_REGEX.test(cue.primary) ? 'ja' : 'zh');
                     const sub = (cue.isBilingual && langMode === 'bilingual' && cue.zh) ? cue.zh : '';
-                    content = { main, sub };
+                    content = { main, mainLang, sub };
                 }
             }
         }
@@ -601,21 +767,21 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
     const langSelect = document.querySelector('#st_otome_default_bilingual');
     const resetPosBtn = document.querySelector('#st_otome_reset_capsule_btn');
 
-    const syncAllFromSettings = () => {
+    const syncAllFromSettings = async () => {
         const s = getSettings();
         player.resumeEnabled = Boolean(s.resumePlayback);
-
-        widgetCtrl.applyLayoutAndPosition();
-        widgetCtrl.renderFloatingState(true);
 
         if (capsuleToggle) capsuleToggle.checked = Boolean(s.showCapsule);
         if (floatLyricsToggle) floatLyricsToggle.checked = Boolean(s.showFloatLyrics);
         if (resumeToggle) resumeToggle.checked = Boolean(s.resumePlayback);
         if (modeSelect) modeSelect.value = MODE_ORDER.includes(s.displayMode) ? s.displayMode : 'orb';
         if (langSelect) langSelect.value = s.bilingualMode || 'bilingual';
+
+        widgetCtrl.renderFloatingState(true);
+        await widgetCtrl.applyLayoutAndPosition();
     };
 
-    syncAllFromSettings();
+    await syncAllFromSettings();
 
     openBtn?.addEventListener('click', () => {
         applyAppearanceVars(widgetCtrl.root, ui.dialog);
@@ -623,7 +789,7 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
     });
 
     appearanceBtn?.addEventListener('click', async () => {
-        applyAppearanceVars(widgetCtrl.root, ui.dialog);
+        await applyAppearanceVars(widgetCtrl.root, ui.dialog);
         await ui.open();
         ui.openAppearance();
     });
@@ -687,7 +853,7 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
 }
 
 async function init() {
-    let syncAll = () => {};
+    let syncAll = async () => {};
 
     const ui = new OtomePlayerUI({
         getSettings,
@@ -706,7 +872,7 @@ async function init() {
     if (ctx?.eventSource && ctx?.event_types?.APP_READY) {
         ctx.eventSource.on(ctx.event_types.APP_READY, () => {
             syncAll();
-            setTimeout(syncAll, 300);
+            setTimeout(() => syncAll(), 300);
         });
     }
     if (ctx?.eventSource && ctx?.event_types?.SETTINGS_UPDATED) {
