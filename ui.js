@@ -1186,17 +1186,6 @@ export class OtomePlayerUI {
                 },
             ));
 
-            body.appendChild(makeRangeRow(
-                '贴底模式距输入栏间距',
-                s.bottomBarOffset ?? 8,
-                -20, 110, 2, 'px',
-                (v) => {
-                    s.bottomBarOffset = v;
-                    this.saveSettings();
-                    this.onAppearanceChange();
-                },
-            ));
-
             const fontRow = document.createElement('div');
             fontRow.className = 'st-otome-appearance-row';
             const fontLbl = document.createElement('span');
