@@ -28,7 +28,6 @@ export const THEME_PRESETS = {
     paper: {
         label: '奶杏手账',
         bgColor: '#faf7f0',
-        bgOpacity: 0.95,
         textColor: '#1f2026',
         subColor: '#5c5549',
         accentColor: '#9a6b16',
@@ -36,7 +35,6 @@ export const THEME_PRESETS = {
     night: {
         label: '暗夜微醺',
         bgColor: '#161722',
-        bgOpacity: 0.94,
         textColor: '#f2f2f7',
         subColor: '#c4c4d4',
         accentColor: '#c084fc',
@@ -44,7 +42,6 @@ export const THEME_PRESETS = {
     sakura: {
         label: '温柔樱粉',
         bgColor: '#fff5f7',
-        bgOpacity: 0.95,
         textColor: '#3a222c',
         subColor: '#7a5263',
         accentColor: '#db2777',
@@ -52,7 +49,6 @@ export const THEME_PRESETS = {
     salt: {
         label: '冷冽海盐',
         bgColor: '#eef5fb',
-        bgOpacity: 0.95,
         textColor: '#1e293b',
         subColor: '#475569',
         accentColor: '#0284c7',
@@ -1068,10 +1064,9 @@ export class OtomePlayerUI {
 
             const title = document.createElement('div');
             title.className = 'st-otome-sheet-title';
-            title.textContent = '🎨 外观配色、字体与浮窗排版';
+            title.textContent = '🎨 外观配色、浮窗透明度与字体';
             body.appendChild(title);
 
-            // 预设按钮组
             const presetGrid = document.createElement('div');
             presetGrid.className = 'st-otome-preset-grid';
             const presetEntries = [
@@ -1125,20 +1120,22 @@ export class OtomePlayerUI {
                 return row;
             };
 
-            body.appendChild(makeColorRow('浮窗 / 弹窗底色', 'bgColor', '#161722'));
+            body.appendChild(makeColorRow('底色（浮窗与弹窗色系）', 'bgColor', '#161722'));
             body.appendChild(makeColorRow('高亮台词 / 强调色', 'accentColor', '#c084fc'));
             body.appendChild(makeColorRow('正文主字色', 'textColor', '#f2f2f7'));
             body.appendChild(makeColorRow('译文 / 副字色', 'subColor', '#c4c4d4'));
 
             const makeRangeRow = (label, val, min, max, step, unit, onInput) => {
-                const row = document.createElement('div');
-                row.className = 'st-otome-appearance-row';
-                const span = document.createElement('span');
-                span.style.minWidth = '112px';
+                const wrap = document.createElement('div');
+                wrap.className = 'st-otome-range-row';
+
+                const head = document.createElement('div');
+                head.className = 'st-otome-range-head';
+                const lbl = document.createElement('span');
+                lbl.textContent = label;
                 const valEl = document.createElement('strong');
                 valEl.textContent = `${val}${unit}`;
-                span.textContent = `${label} `;
-                span.appendChild(valEl);
+                head.append(lbl, valEl);
 
                 const range = document.createElement('input');
                 range.type = 'range';
@@ -1151,28 +1148,55 @@ export class OtomePlayerUI {
                     valEl.textContent = `${range.value}${unit}`;
                     onInput(Number(range.value));
                 });
-                row.append(span, range);
-                return row;
+
+                wrap.append(head, range);
+                return wrap;
             };
 
-            body.appendChild(makeRangeRow('背景不透明度', Math.round((cs.bgOpacity ?? 0.94) * 100), 35, 100, 1, '%', (v) => {
-                cs.bgOpacity = v / 100;
-                markCustom();
-            }));
+            body.appendChild(makeRangeRow(
+                '浮窗背景不透明度（仅影响浮窗）',
+                Math.round((cs.floatBgOpacity ?? 0.9) * 100),
+                0, 100, 1, '%',
+                (v) => {
+                    cs.floatBgOpacity = v / 100;
+                    this.saveSettings();
+                    this.onAppearanceChange();
+                },
+            ));
 
-            body.appendChild(makeRangeRow('浮窗台词字号', cs.floatFontSize ?? 13, 11, 18, 1, 'px', (v) => {
-                cs.floatFontSize = v;
-                this.saveSettings();
-                this.onAppearanceChange();
-            }));
+            body.appendChild(makeRangeRow(
+                '浮窗边框不透明度（0% 可隐藏边框）',
+                Math.round((cs.floatBorderOpacity ?? 0.45) * 100),
+                0, 100, 1, '%',
+                (v) => {
+                    cs.floatBorderOpacity = v / 100;
+                    this.saveSettings();
+                    this.onAppearanceChange();
+                },
+            ));
 
-            body.appendChild(makeRangeRow('贴底高度微调', s.bottomBarOffset ?? 6, -24, 90, 2, 'px', (v) => {
-                s.bottomBarOffset = v;
-                this.saveSettings();
-                this.onAppearanceChange();
-            }));
+            body.appendChild(makeRangeRow(
+                '浮窗台词字号',
+                cs.floatFontSize ?? 13,
+                11, 18, 1, 'px',
+                (v) => {
+                    cs.floatFontSize = v;
+                    this.saveSettings();
+                    this.onAppearanceChange();
+                },
+            ));
 
-            // 字体选择
+            body.appendChild(makeRangeRow(
+                '贴底模式距输入栏间距',
+                s.bottomBarOffset ?? 8,
+                -20, 110, 2, 'px',
+                (v) => {
+                    s.bottomBarOffset = v;
+                    this.saveSettings();
+                    this.onAppearanceChange();
+                },
+            ));
+
             const fontRow = document.createElement('div');
             fontRow.className = 'st-otome-appearance-row';
             const fontLbl = document.createElement('span');
@@ -1195,7 +1219,6 @@ export class OtomePlayerUI {
             fontRow.append(fontLbl, fontSel);
             body.appendChild(fontRow);
 
-            // 旋转封面 & 浮窗行数 & 自动收起秒数
             const toggleRow = document.createElement('div');
             toggleRow.className = 'st-otome-appearance-row';
             const spinBtn = document.createElement('button');
