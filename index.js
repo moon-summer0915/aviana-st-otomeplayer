@@ -1,6 +1,6 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 功能：黑胶旋转封面 + 三态浮窗（均浮于气泡上方）+ 独立浮窗/边框透明度 + 5 秒无操作自动收起
+ * 功能：黑胶旋转封面 + 悬浮球 / 贴顶双态浮窗 + 抽屉自动避让 + 独立浮窗/边框透明度 + 5 秒无操作自动收起
  */
 import { formatTime, parseScript } from './parser.js';
 import { player } from './player.js';
@@ -11,9 +11,8 @@ const EXTENSION_KEY = 'st_otome_player';
 const DEFAULT_SETTINGS = {
     showCapsule: true,
     showFloatLyrics: true,
-    displayMode: 'orb', // 'orb' | 'top' | 'bottom'
+    displayMode: 'orb', // 'orb' | 'top'
     spinCover: true,
-    bottomBarOffset: 8,
     autoCollapseSec: 5,
     resumePlayback: true,
     bilingualMode: 'bilingual', // 'bilingual' | 'zh' | 'ja'
@@ -33,11 +32,10 @@ const DEFAULT_SETTINGS = {
     },
 };
 
-const MODE_ORDER = ['orb', 'top', 'bottom'];
+const MODE_ORDER = ['orb', 'top'];
 const MODE_LABELS = {
     orb: '悬浮球',
     top: '贴顶',
-    bottom: '贴底',
 };
 
 function getContextSafe() {
@@ -65,6 +63,9 @@ function getSettings() {
         for (const [ck, cv] of Object.entries(DEFAULT_SETTINGS.customStyle)) {
             if (target.customStyle[ck] === undefined) target.customStyle[ck] = cv;
         }
+    }
+    if (!MODE_ORDER.includes(target.displayMode)) {
+        target.displayMode = 'orb';
     }
     return target;
 }
@@ -300,7 +301,6 @@ function createFloatingWidget({ ui, onStateChange }) {
         root.classList.toggle('is-hidden', !s.showCapsule);
         root.classList.toggle('is-mode-orb', mode === 'orb');
         root.classList.toggle('is-mode-top', mode === 'top');
-        root.classList.toggle('is-mode-bottom', mode === 'bottom');
         modeLabelEl.textContent = MODE_LABELS[mode];
 
         root.style.left = '';
@@ -328,25 +328,6 @@ function createFloatingWidget({ ui, onStateChange }) {
                 ? Math.round(rect.bottom + 4)
                 : 48;
             root.style.top = `${topPx}px`;
-            root.style.left = '10px';
-            root.style.right = '10px';
-        } else if (mode === 'bottom') {
-            // 直接测量 #send_form，严格校验坐标必须在屏幕下半区，否则走兜底高度
-            const sendForm = document.querySelector('#send_form');
-            const rect = sendForm?.getBoundingClientRect();
-            const offset = Number(s.bottomBarOffset ?? 8);
-            const isValidBottom = Boolean(
-                rect
-                && rect.height > 20
-                && rect.top >= window.innerHeight * 0.55
-                && rect.top <= window.innerHeight - 16,
-            );
-            const baseBottom = isValidBottom ? (window.innerHeight - rect.top) : 82;
-            const finalBottom = Math.min(
-                Math.round(window.innerHeight * 0.45),
-                Math.max(12, Math.round(baseBottom + offset)),
-            );
-            root.style.bottom = `${finalBottom}px`;
             root.style.left = '10px';
             root.style.right = '10px';
         }
@@ -587,7 +568,6 @@ function createFloatingWidget({ ui, onStateChange }) {
     player.subscribe(() => renderFloatingState(false));
     ui.dialog.addEventListener('close', () => {
         applyLayoutAndPosition();
-        setTimeout(applyLayoutAndPosition, 160);
         renderFloatingState(true);
     });
 
@@ -631,7 +611,7 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
         if (capsuleToggle) capsuleToggle.checked = Boolean(s.showCapsule);
         if (floatLyricsToggle) floatLyricsToggle.checked = Boolean(s.showFloatLyrics);
         if (resumeToggle) resumeToggle.checked = Boolean(s.resumePlayback);
-        if (modeSelect) modeSelect.value = s.displayMode || 'orb';
+        if (modeSelect) modeSelect.value = MODE_ORDER.includes(s.displayMode) ? s.displayMode : 'orb';
         if (langSelect) langSelect.value = s.bilingualMode || 'bilingual';
     };
 
