@@ -1,5 +1,5 @@
 /* =========================================================
-   乙抓播放器 & 滚动台本 - 自定义外观 / 旋转封面 / 三态浮窗样式
+   乙抓播放器 & 滚动台本 - 独立浮窗透明度 / 滑块隔离 / 三态浮窗样式
    ========================================================= */
 
 .st-otome-touch-btn {
@@ -7,6 +7,65 @@
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- 隔离酒馆全局滑块美化 CSS，确保触控位置精准 ---------- */
+input[type="range"].st-otome-range {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    display: block;
+    width: 100%;
+    height: 32px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transform: none !important;
+    position: static !important;
+    cursor: pointer;
+    touch-action: none;
+    flex: 1;
+    min-width: 0;
+}
+
+input[type="range"].st-otome-range::-webkit-slider-runnable-track {
+    height: 6px !important;
+    border-radius: 999px !important;
+    background: rgba(128, 128, 128, 0.34) !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+input[type="range"].st-otome-range::-webkit-slider-thumb {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    width: 18px !important;
+    height: 18px !important;
+    border-radius: 50% !important;
+    background: var(--st-otome-accent, #c084fc) !important;
+    border: 2px solid #ffffff !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35) !important;
+    margin-top: -6px !important;
+    transform: none !important;
+    position: static !important;
+}
+
+input[type="range"].st-otome-range::-moz-range-track {
+    height: 6px !important;
+    border-radius: 999px !important;
+    background: rgba(128, 128, 128, 0.34) !important;
+    border: none !important;
+}
+
+input[type="range"].st-otome-range::-moz-range-thumb {
+    width: 18px !important;
+    height: 18px !important;
+    border-radius: 50% !important;
+    background: var(--st-otome-accent, #c084fc) !important;
+    border: 2px solid #ffffff !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35) !important;
 }
 
 /* ---------- 扩展设置面板 ---------- */
@@ -52,13 +111,16 @@
 /* ---------- 三态统一浮窗根节点 ---------- */
 .st-otome-orb-root {
     --st-otome-surface: rgba(24, 25, 34, 0.92);
+    --st-otome-panel-surface: rgba(24, 25, 34, 0.96);
     --st-otome-surface-text: #f2f2f7;
     --st-otome-surface-sub: #d4d4dc;
-    --st-otome-surface-border: rgba(192, 132, 252, 0.42);
+    --st-otome-surface-border: rgba(192, 132, 252, 0.44);
     --st-otome-accent: #c084fc;
     --st-otome-font-family: inherit;
     --st-otome-float-font-size: 13px;
     --st-otome-float-lines: 2;
+    --st-otome-float-blur: blur(10px);
+    --st-otome-float-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
 
     position: fixed;
     z-index: 2147483000;
@@ -96,8 +158,8 @@
     border: 1px solid var(--st-otome-surface-border);
     background: var(--st-otome-surface);
     color: var(--st-otome-surface-text);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(10px);
+    box-shadow: var(--st-otome-float-shadow);
+    backdrop-filter: var(--st-otome-float-blur);
     cursor: pointer;
 }
 
@@ -110,7 +172,7 @@
     border-radius: 50%;
     padding: 0;
     border: 2px solid var(--st-otome-accent);
-    background: var(--st-otome-surface);
+    background: var(--st-otome-panel-surface);
     color: var(--st-otome-surface-text);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34);
     overflow: hidden;
@@ -160,7 +222,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--st-otome-surface);
+    background: var(--st-otome-panel-surface);
     border: 1.5px solid var(--st-otome-accent);
     pointer-events: none;
 }
@@ -215,8 +277,8 @@
     border: 1px solid var(--st-otome-surface-border);
     background: var(--st-otome-surface);
     color: var(--st-otome-surface-text);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(8px);
+    box-shadow: var(--st-otome-float-shadow);
+    backdrop-filter: var(--st-otome-float-blur);
     pointer-events: none;
 }
 
@@ -272,13 +334,13 @@
 .st-otome-float-hint {
     font-size: calc(var(--st-otome-float-font-size, 13px) - 1px);
     color: var(--st-otome-surface-sub);
-    opacity: 0.82;
+    opacity: 0.85;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-/* 点封面/窄条后弹出的操作控制面板（5秒无操作自动收起） */
+/* 点封面/窄条后弹出的操作控制面板（使用独立不透明底色，保证清晰操作） */
 .st-otome-orb-panel {
     display: none;
     position: absolute;
@@ -286,7 +348,7 @@
     padding: 10px;
     border-radius: 14px;
     border: 1px solid var(--st-otome-surface-border);
-    background: var(--st-otome-surface);
+    background: var(--st-otome-panel-surface);
     color: var(--st-otome-surface-text);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
     backdrop-filter: blur(12px);
@@ -299,7 +361,6 @@
     display: flex;
 }
 
-/* 悬浮球模式面板定位 */
 .st-otome-orb-root.is-mode-orb.is-align-right .st-otome-orb-panel {
     right: 0;
     left: auto;
@@ -320,7 +381,6 @@
     top: auto;
 }
 
-/* 贴顶 / 贴底模式面板定位 */
 .st-otome-orb-root.is-mode-top .st-otome-orb-panel {
     left: 0;
     right: 0;
@@ -424,12 +484,12 @@
     color: var(--st-otome-accent);
 }
 
-/* ---------- 顶层播放器 Dialog ---------- */
+/* ---------- 顶层播放器 Dialog（保持实体不透明，不受浮窗透明度影响） ---------- */
 dialog.st-otome-dialog {
-    --st-otome-surface: rgba(24, 25, 34, 0.97);
+    --st-otome-dialog-surface: rgba(24, 25, 34, 0.98);
     --st-otome-surface-text: #ececf1;
     --st-otome-surface-sub: #c8c8d4;
-    --st-otome-surface-border: rgba(255, 255, 255, 0.16);
+    --st-otome-dialog-border: rgba(255, 255, 255, 0.16);
     --st-otome-accent: #c084fc;
     --st-otome-font-family: inherit;
 
@@ -446,7 +506,7 @@ dialog.st-otome-dialog {
     border-radius: 0;
     font-family: var(--st-otome-font-family);
     color: var(--st-otome-surface-text);
-    background-color: var(--st-otome-surface);
+    background-color: var(--st-otome-dialog-surface);
     overflow: hidden;
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
@@ -465,7 +525,7 @@ dialog.st-otome-dialog[open] {
         height: min(92dvh, 860px);
         max-height: 92dvh;
         border-radius: 16px;
-        border: 1px solid var(--st-otome-surface-border);
+        border: 1px solid var(--st-otome-dialog-border);
     }
 }
 
@@ -476,7 +536,7 @@ dialog.st-otome-dialog[open] {
     width: 100%;
     height: 100%;
     min-height: 0;
-    background: var(--st-otome-surface);
+    background: var(--st-otome-dialog-surface);
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
     box-sizing: border-box;
@@ -489,7 +549,7 @@ dialog.st-otome-dialog[open] {
     align-items: center;
     gap: 6px;
     padding: 10px 12px;
-    border-bottom: 1px solid var(--st-otome-surface-border);
+    border-bottom: 1px solid var(--st-otome-dialog-border);
 }
 
 .st-otome-icon-btn {
@@ -497,7 +557,7 @@ dialog.st-otome-dialog[open] {
     width: 34px;
     height: 34px;
     border-radius: 10px;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.12);
     color: inherit;
     display: inline-flex;
@@ -584,7 +644,7 @@ dialog.st-otome-dialog[open] {
     justify-content: space-between;
     gap: 8px;
     padding: 8px 12px;
-    border-bottom: 1px solid var(--st-otome-surface-border);
+    border-bottom: 1px solid var(--st-otome-dialog-border);
 }
 
 .st-otome-meta-left {
@@ -600,7 +660,7 @@ dialog.st-otome-dialog[open] {
     border-radius: 8px;
     object-fit: cover;
     flex-shrink: 0;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.18);
 }
 
@@ -613,7 +673,7 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-pill-btn {
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.12);
     color: inherit;
     border-radius: 999px;
@@ -736,7 +796,7 @@ dialog.st-otome-dialog[open] {
     bottom: 14px;
     z-index: 4;
     border: 1px solid var(--st-otome-accent);
-    background: var(--st-otome-surface);
+    background: var(--st-otome-dialog-surface);
     color: var(--st-otome-surface-text);
     border-radius: 999px;
     padding: 6px 12px;
@@ -753,7 +813,7 @@ dialog.st-otome-dialog[open] {
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border-top: 1px solid var(--st-otome-surface-border);
+    border-top: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.12);
 }
 
@@ -776,7 +836,7 @@ dialog.st-otome-dialog[open] {
     flex-direction: column;
     gap: 8px;
     padding: 10px 14px 12px;
-    border-top: 1px solid var(--st-otome-surface-border);
+    border-top: 1px solid var(--st-otome-dialog-border);
 }
 
 .st-otome-progress-row {
@@ -791,14 +851,6 @@ dialog.st-otome-dialog[open] {
     text-align: center;
     opacity: 0.8;
     font-variant-numeric: tabular-nums;
-}
-
-.st-otome-range {
-    flex: 1;
-    height: 24px;
-    accent-color: var(--st-otome-accent);
-    cursor: pointer;
-    touch-action: none;
 }
 
 .st-otome-subcontrols {
@@ -816,7 +868,7 @@ dialog.st-otome-dialog[open] {
 }
 
 .st-otome-chip-btn {
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.1);
     color: inherit;
     border-radius: 8px;
@@ -913,7 +965,7 @@ dialog.st-otome-dialog[open] {
     gap: 5px;
     padding: 7px;
     border-radius: 12px;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.1);
     cursor: pointer;
     text-align: left;
@@ -960,7 +1012,7 @@ dialog.st-otome-dialog[open] {
 .st-otome-import-btn {
     padding: 10px 8px;
     border-radius: 10px;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.12);
     color: inherit;
     font-size: 12.5px;
@@ -995,7 +1047,7 @@ dialog.st-otome-dialog[open] {
     gap: 8px;
     padding: 10px;
     border-radius: 12px;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.08);
 }
 
@@ -1056,7 +1108,7 @@ dialog.st-otome-dialog[open] {
     width: 30px;
     height: 30px;
     border-radius: 8px;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.12);
     color: inherit;
     display: inline-flex;
@@ -1087,9 +1139,9 @@ dialog.st-otome-dialog[open] {
     max-height: 85%;
     overflow-y: auto;
     overscroll-behavior: contain;
-    background: var(--st-otome-surface);
+    background: var(--st-otome-dialog-surface);
     color: var(--st-otome-surface-text);
-    border-top: 1px solid var(--st-otome-surface-border);
+    border-top: 1px solid var(--st-otome-dialog-border);
     border-radius: 16px 16px 0 0;
     padding: 16px 16px calc(18px + env(safe-area-inset-bottom, 0px));
     display: flex;
@@ -1109,7 +1161,7 @@ dialog.st-otome-dialog[open] {
     width: 100%;
     box-sizing: border-box;
     border-radius: 10px;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.14);
     color: inherit;
     padding: 9px 10px;
@@ -1141,6 +1193,22 @@ dialog.st-otome-dialog[open] {
     justify-content: space-between;
     gap: 10px;
     font-size: 13px;
+    min-height: 34px;
+}
+
+.st-otome-range-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 0;
+    font-size: 13px;
+    overflow: hidden;
+}
+
+.st-otome-range-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
 }
 
 .st-otome-color-input {
@@ -1148,7 +1216,7 @@ dialog.st-otome-dialog[open] {
     height: 30px;
     padding: 2px;
     border-radius: 8px;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: transparent;
     cursor: pointer;
 }
@@ -1163,7 +1231,7 @@ dialog.st-otome-dialog[open] {
     flex: 1;
     padding: 10px 12px;
     border-radius: 10px;
-    border: 1px solid var(--st-otome-surface-border);
+    border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.16);
     color: inherit;
     font-weight: 600;
