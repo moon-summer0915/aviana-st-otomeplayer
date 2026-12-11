@@ -1161,18 +1161,21 @@ dialog.st-otome-dialog[open] {
     font-weight: 700;
 }
 
-input.st-otome-input,
-textarea.st-otome-textarea,
-select.st-otome-select {
+#st_otome_dialog input.st-otome-input,
+#st_otome_dialog textarea.st-otome-textarea,
+#st_otome_dialog textarea.st-otome-textarea:read-only,
+#st_otome_dialog select.st-otome-select {
     width: 100% !important;
     box-sizing: border-box !important;
     border-radius: 10px !important;
     border: 1px solid var(--st-otome-dialog-border) !important;
     background: var(--st-otome-dialog-surface) !important;
+    background-color: var(--st-otome-dialog-surface) !important;
     background-image: none !important;
     color: var(--st-otome-surface-text) !important;
     -webkit-text-fill-color: var(--st-otome-surface-text) !important;
     box-shadow: none !important;
+    filter: none !important;
     padding: 9px 10px !important;
     font-size: 13.5px !important;
     font-family: inherit;
@@ -1180,17 +1183,17 @@ select.st-otome-select {
     margin: 0 !important;
 }
 
-select.st-otome-select {
+#st_otome_dialog select.st-otome-select {
     -webkit-appearance: menulist !important;
     appearance: auto !important;
 }
 
-select.st-otome-select option {
+#st_otome_dialog select.st-otome-select option {
     background-color: var(--st-otome-dialog-surface) !important;
     color: var(--st-otome-surface-text) !important;
 }
 
-textarea.st-otome-textarea {
+#st_otome_dialog textarea.st-otome-textarea {
     min-height: 160px;
     resize: vertical;
     line-height: 1.5;
@@ -1259,12 +1262,14 @@ textarea.st-otome-textarea {
 
 .st-otome-sheet-actions button {
     flex: 1;
-    padding: 10px 12px;
+    padding: 10px 6px;
     border-radius: 10px;
     border: 1px solid var(--st-otome-dialog-border);
     background: rgba(128, 128, 128, 0.16);
     color: inherit;
+    font-size: 12.5px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
 }
 
