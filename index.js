@@ -1,6 +1,6 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 抽屉自动避让 + 中日独立字体收藏库
+ * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 2行定高长句自动滚屏 + 中日独立字体收藏库
  */
 import { getCustomFontBlob } from './db.js';
 import { formatTime, parseScript } from './parser.js';
@@ -9,6 +9,14 @@ import { OtomePlayerUI, THEME_PRESETS } from './ui.js';
 
 const EXTENSION_KEY = 'st_otome_player';
 const KANA_REGEX = /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF]/;
+
+const DEFAULT_FONT_SLOT = {
+    source: 'preset',
+    preset: 'inherit',
+    fileName: '',
+    url: '',
+    family: '',
+};
 
 const DEFAULT_SETTINGS = {
     showCapsule: true,
@@ -80,7 +88,6 @@ function getSettings() {
             if (target.customStyle[ck] === undefined) target.customStyle[ck] = cv;
         }
     }
-    // 兼容旧版对象结构迁移
     for (const slotKey of ['fontJa', 'fontZh']) {
         const val = target.customStyle[slotKey];
         if (val && typeof val === 'object') {
@@ -398,6 +405,8 @@ function createFloatingWidget({ ui, onStateChange }) {
 
     let expanded = false;
     let collapseTimer = null;
+    let floatScrollTimer = null;
+    let lastCueSpanSec = 0;
 
     const clearCollapseTimer = () => {
         if (collapseTimer) {
@@ -424,11 +433,55 @@ function createFloatingWidget({ ui, onStateChange }) {
             resetCollapseTimer();
         } else {
             clearCollapseTimer();
+            scheduleSideScroll();
         }
     };
 
     orbPanelEl.addEventListener('pointerdown', () => resetCollapseTimer(), { passive: true });
     orbPanelEl.addEventListener('click', () => resetCollapseTimer());
+
+    const clearSideScroll = () => {
+        if (floatScrollTimer) {
+            clearTimeout(floatScrollTimer);
+            floatScrollTimer = null;
+        }
+    };
+
+    // 方案 A：固定 1~2 行高度窗口内，超长台词短暂停顿后平滑向上滚动展示全部内容
+    const scheduleSideScroll = () => {
+        clearSideScroll();
+        const viewport = sideLyricsEl.querySelector('.st-otome-float-viewport');
+        const track = sideLyricsEl.querySelector('.st-otome-float-track');
+        if (!viewport || !track) return;
+
+        track.style.transition = 'none';
+        track.style.transform = 'translateY(0px)';
+
+        if (expanded || !getSettings().showFloatLyrics) return;
+
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                if (!track.isConnected) return;
+                const overflow = Math.ceil(track.scrollHeight - viewport.clientHeight);
+                if (overflow <= 3) return;
+
+                let initialPauseMs = 950;
+                let durationMs = Math.min(9000, Math.max(2200, overflow * 52));
+
+                if (lastCueSpanSec > 1.8) {
+                    initialPauseMs = Math.min(1000, Math.max(450, Math.round(lastCueSpanSec * 180)));
+                    const availMs = Math.max(1500, Math.round(lastCueSpanSec * 1000 - initialPauseMs - 350));
+                    durationMs = Math.min(durationMs, availMs);
+                }
+
+                floatScrollTimer = setTimeout(() => {
+                    if (!track.isConnected) return;
+                    track.style.transition = `transform ${(durationMs / 1000).toFixed(2)}s linear`;
+                    track.style.transform = `translateY(-${overflow}px)`;
+                }, initialPauseMs);
+            });
+        });
+    };
 
     const updateAlignment = () => {
         const rect = root.getBoundingClientRect();
@@ -441,7 +494,7 @@ function createFloatingWidget({ ui, onStateChange }) {
         root.classList.toggle('is-align-bottom', centerY > window.innerHeight * 0.55);
     };
 
-    const applyLayoutAndPosition = () => {
+    const applyLayoutAndPosition = async () => {
         const s = getSettings();
         const mode = MODE_ORDER.includes(s.displayMode) ? s.displayMode : 'orb';
 
@@ -475,11 +528,12 @@ function createFloatingWidget({ ui, onStateChange }) {
                 ? Math.round(rect.bottom + 4)
                 : 48;
             root.style.top = `${topPx}px`;
-            root.style.left = '10px';
-            root.style.right = '10px';
+            root.style.left = '6px';
+            root.style.right = '6px';
         }
 
-        return applyAppearanceVars(root, ui.dialog);
+        await applyAppearanceVars(root, ui.dialog);
+        scheduleSideScroll();
     };
 
     let dragging = false;
@@ -604,7 +658,7 @@ function createFloatingWidget({ ui, onStateChange }) {
     let cachedParsed = { timed: false, cues: [], plainLines: [] };
     let lastRenderSig = '';
 
-    const writeSubtitleContent = (container, content) => {
+    const writeSubtitleContent = (container, content, wrapScrollViewport = false) => {
         container.innerHTML = '';
         if (content.hint) {
             const hint = document.createElement('div');
@@ -613,16 +667,31 @@ function createFloatingWidget({ ui, onStateChange }) {
             container.appendChild(hint);
             return;
         }
-        const mainDiv = document.createElement('div');
-        mainDiv.className = `st-otome-float-main ${content.mainLang === 'zh' ? 'st-otome-lang-zh' : 'st-otome-lang-ja'}`;
-        mainDiv.textContent = content.main;
-        container.appendChild(mainDiv);
 
-        if (content.sub) {
-            const subDiv = document.createElement('div');
-            subDiv.className = 'st-otome-float-sub st-otome-lang-zh';
-            subDiv.textContent = content.sub;
-            container.appendChild(subDiv);
+        const buildInner = (holder) => {
+            const mainDiv = document.createElement('div');
+            mainDiv.className = `st-otome-float-main ${content.mainLang === 'zh' ? 'st-otome-lang-zh' : 'st-otome-lang-ja'}`;
+            mainDiv.textContent = content.main;
+            holder.appendChild(mainDiv);
+
+            if (content.sub) {
+                const subDiv = document.createElement('div');
+                subDiv.className = 'st-otome-float-sub st-otome-lang-zh';
+                subDiv.textContent = content.sub;
+                holder.appendChild(subDiv);
+            }
+        };
+
+        if (wrapScrollViewport) {
+            const viewport = document.createElement('div');
+            viewport.className = 'st-otome-float-viewport';
+            const trackEl = document.createElement('div');
+            trackEl.className = 'st-otome-float-track';
+            buildInner(trackEl);
+            viewport.appendChild(trackEl);
+            container.appendChild(viewport);
+        } else {
+            buildInner(container);
         }
     };
 
@@ -662,6 +731,7 @@ function createFloatingWidget({ ui, onStateChange }) {
 
         if (!track) {
             sig = 'no-track';
+            lastCueSpanSec = 0;
             content = { hint: '点击封面选曲' };
         } else {
             const scriptKey = `${track.id}:${track.updatedAt || 0}`;
@@ -674,6 +744,7 @@ function createFloatingWidget({ ui, onStateChange }) {
             }
 
             if (!cachedParsed.timed) {
+                lastCueSpanSec = 0;
                 const hasPlain = cachedParsed.plainLines.length > 0;
                 sig = hasPlain ? `plain:${scriptKey}` : `empty:${scriptKey}`;
                 content = { hint: hasPlain ? '纯文本台本 · 点封面打开' : '暂无台本 · 点封面导入' };
@@ -689,9 +760,19 @@ function createFloatingWidget({ ui, onStateChange }) {
                 }
                 sig = `cue:${scriptKey}:${idx}:${langMode}`;
                 if (idx < 0) {
+                    lastCueSpanSec = 0;
                     content = { hint: '♪ ...' };
                 } else {
                     const cue = cues[idx];
+                    const nextCue = cues[idx + 1];
+                    if (Number.isFinite(cue.endTime) && cue.endTime > cue.time) {
+                        lastCueSpanSec = cue.endTime - cue.time;
+                    } else if (nextCue && nextCue.time > cue.time) {
+                        lastCueSpanSec = nextCue.time - cue.time;
+                    } else {
+                        lastCueSpanSec = 0;
+                    }
+
                     const main = cue.isBilingual
                         ? (langMode === 'zh' ? cue.zh : cue.ja)
                         : cue.primary;
@@ -707,13 +788,24 @@ function createFloatingWidget({ ui, onStateChange }) {
         if (!force && lastRenderSig === sig) return;
         lastRenderSig = sig;
 
-        writeSubtitleContent(panelLyricsEl, content);
+        writeSubtitleContent(panelLyricsEl, content, false);
         if (showLyrics) {
-            writeSubtitleContent(sideLyricsEl, content);
+            writeSubtitleContent(sideLyricsEl, content, true);
+            scheduleSideScroll();
+        } else {
+            clearSideScroll();
         }
     };
 
-    player.subscribe(() => renderFloatingState(false));
+    player.subscribe((type) => {
+        if (type === 'play') {
+            renderFloatingState(false);
+            scheduleSideScroll();
+        } else {
+            renderFloatingState(false);
+        }
+    });
+
     ui.dialog.addEventListener('close', () => {
         applyLayoutAndPosition();
         renderFloatingState(true);
