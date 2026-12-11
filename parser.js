@@ -1,9 +1,12 @@
 /**
  * 台本解析与导出模块
- * 支持 .lrc / .srt / .vtt / .txt，支持同一时间戳多行与 `原文 / 译文` 双语识别，支持打轴导出 LRC。
+ * 支持 .lrc / .srt / .vtt / .txt（含 `时间起~时间止` 汉化格式），支持双语识别与导出标准 LRC。
  */
 
 const KANA_REGEX = /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF]/;
+
+// 匹配行首的时间段：`00:12~00:18`、`0:12～0:18`、`[00:12-00:18]`、`01:02:15~01:02:20` 等（可选同行后续台词）
+const TIME_RANGE_LINE_REGEX = /^\s*[\[(（【]?\s*(\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\s*(?:[~～\-－—–→]|-->)+\s*(\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\s*[\])）】]?(?:\s+(.*))?$/;
 
 export function formatTime(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
@@ -28,7 +31,7 @@ export function formatLrcTag(seconds) {
 
 export function detectScriptFormat(fileName = '', rawText = '') {
     const ext = fileName.split('.').pop()?.toLowerCase();
-    if (ext === 'lrc' || ext === 'srt' || ext === 'vtt' || ext === 'txt') {
+    if (ext === 'lrc' || ext === 'srt' || ext === 'vtt') {
         return ext;
     }
     const trimmed = (rawText || '').trim();
@@ -37,6 +40,16 @@ export function detectScriptFormat(fileName = '', rawText = '') {
         return trimmed.includes(',') ? 'srt' : 'vtt';
     }
     if (/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(trimmed)) return 'lrc';
+
+    // 即使文件后缀是 .txt，若内容包含两行以上 `时间起~时间止` 则按时间段台本识别
+    const lines = trimmed.replace(/\r\n?/g, '\n').split('\n');
+    let rangeCount = 0;
+    for (const line of lines) {
+        if (TIME_RANGE_LINE_REGEX.test(line)) {
+            rangeCount++;
+            if (rangeCount >= 1) return 'range-txt';
+        }
+    }
     return 'txt';
 }
 
@@ -56,7 +69,6 @@ function assignLanguages(partA, partB) {
     if (bHasKana && !aHasKana) {
         return { isBilingual: true, ja: b, zh: a, primary: b, secondary: a };
     }
-    // 均含或均不含假名时，默认前者为原文(日)、后者为译文(中)
     return { isBilingual: true, ja: a, zh: b, primary: a, secondary: b };
 }
 
@@ -64,7 +76,6 @@ function splitInlineBilingual(text) {
     const clean = (text || '').trim();
     if (!clean) return assignLanguages('', '');
 
-    // 匹配常见的双语分隔符：` / `、` // `、` ／ `、` | `、`｜`
     const sepPatterns = [/\s+\/\/\s+/, /\s+\/\s+/, /\s*／\s*/, /\s*[|｜]\s*/];
     for (const pat of sepPatterns) {
         const parts = clean.split(pat).map((s) => s.trim()).filter(Boolean);
@@ -73,7 +84,6 @@ function splitInlineBilingual(text) {
         }
     }
 
-    // 兜底：无空格 `/` 且至少一侧含假名
     const slashIdx = clean.indexOf('/');
     if (slashIdx > 0 && slashIdx < clean.length - 1) {
         const left = clean.slice(0, slashIdx).trim();
@@ -86,10 +96,22 @@ function splitInlineBilingual(text) {
     return assignLanguages(clean, '');
 }
 
-function buildCueFromLines(time, endTime, textLines) {
+function buildCueFromLines(time, endTime, textLines, { smartMergeSameLang = false } = {}) {
     const lines = textLines.map((l) => l.trim()).filter(Boolean);
     if (lines.length === 0) return null;
     if (lines.length >= 2) {
+        if (smartMergeSameLang) {
+            const hasKana = lines.some((l) => KANA_REGEX.test(l));
+            const hasNonKana = lines.some((l) => !KANA_REGEX.test(l));
+            if (hasKana && hasNonKana) {
+                const jaPart = lines.filter((l) => KANA_REGEX.test(l)).join(' ');
+                const zhPart = lines.filter((l) => !KANA_REGEX.test(l)).join(' ');
+                return { time, endTime, ...assignLanguages(jaPart, zhPart) };
+            }
+            // 同语言多行（例如纯中文两行分段）保持合并，避免在仅看中文/日文时丢失其中一行
+            const merged = lines.join(' ');
+            return { time, endTime, ...splitInlineBilingual(merged) };
+        }
         const lang = assignLanguages(lines[0], lines.slice(1).join(' '));
         return { time, endTime, ...lang };
     }
@@ -152,7 +174,6 @@ function parseLrc(rawText) {
 
     rawEntries.sort((a, b) => a.time - b.time);
 
-    // 合并同一时间戳多行（差值 <= 0.08s 视为同句双语）
     const cues = [];
     for (let i = 0; i < rawEntries.length; i++) {
         const curr = rawEntries[i];
@@ -160,7 +181,7 @@ function parseLrc(rawText) {
         if (next && Math.abs(next.time - curr.time) <= 0.08) {
             const cue = buildCueFromLines(curr.time, null, [curr.text, next.text]);
             if (cue) cues.push(cue);
-            i++; // 跳过已合并的下一行
+            i++;
         } else {
             const cue = buildCueFromLines(curr.time, null, [curr.text]);
             if (cue) cues.push(cue);
@@ -184,7 +205,7 @@ function parseSrtOrVtt(rawText) {
         if (lines.length === 0) continue;
         if (/^(NOTE|STYLE|REGION)\b/i.test(lines[0])) continue;
 
-        let timeLineIdx = lines.findIndex((l) => arrowRegex.test(l));
+        const timeLineIdx = lines.findIndex((l) => arrowRegex.test(l));
         if (timeLineIdx === -1) continue;
 
         const match = lines[timeLineIdx].match(arrowRegex);
@@ -196,9 +217,43 @@ function parseSrtOrVtt(rawText) {
             .map((l) => l.replace(/<[^>]+>/g, '').trim())
             .filter(Boolean);
 
-        const cue = buildCueFromLines(start, end, textLines);
+        const cue = buildCueFromLines(start, end, textLines, { smartMergeSameLang: true });
         if (cue) cues.push(cue);
     }
+
+    cues.sort((a, b) => a.time - b.time);
+    return cues;
+}
+
+function parseTimeRangeTxt(rawText) {
+    const lines = rawText.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+    const cues = [];
+    let current = null;
+
+    const flush = () => {
+        if (!current) return;
+        const cue = buildCueFromLines(current.start, current.end, current.lines, { smartMergeSameLang: true });
+        if (cue) cues.push(cue);
+        current = null;
+    };
+
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+
+        const m = line.match(TIME_RANGE_LINE_REGEX);
+        if (m) {
+            flush();
+            current = {
+                start: parseTimestampToSeconds(m[1]),
+                end: parseTimestampToSeconds(m[2]),
+                lines: m[3] ? [m[3].trim()] : [],
+            };
+        } else if (current) {
+            current.lines.push(line);
+        }
+    }
+    flush();
 
     cues.sort((a, b) => a.time - b.time);
     return cues;
@@ -214,7 +269,10 @@ export function parseScript(rawText = '', format = 'txt') {
         return { format: 'txt', timed: false, cues: [], plainLines: [] };
     }
 
-    const effectiveFormat = format || detectScriptFormat('', text);
+    // 即便传入 format === 'txt'，也用内容再次探测，确保带有时间段的 .txt 也能自动识别
+    const effectiveFormat = (!format || format === 'txt')
+        ? detectScriptFormat('', text)
+        : format;
 
     if (effectiveFormat === 'lrc') {
         const cues = parseLrc(text);
@@ -227,6 +285,13 @@ export function parseScript(rawText = '', format = 'txt') {
         const cues = parseSrtOrVtt(text);
         if (cues.length > 0) {
             return { format: effectiveFormat, timed: true, cues, plainLines: [] };
+        }
+    }
+
+    if (effectiveFormat === 'range-txt') {
+        const cues = parseTimeRangeTxt(text);
+        if (cues.length > 0) {
+            return { format: 'range-txt', timed: true, cues, plainLines: [] };
         }
     }
 
@@ -252,7 +317,7 @@ export function prepareTimingLines(rawText = '') {
         .replace(/\r\n?/g, '\n')
         .split('\n')
         .map((l) => l.replace(/^\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]\s*/, '').trim())
-        .filter(Boolean);
+        .filter((l) => l && !TIME_RANGE_LINE_REGEX.test(l));
 
     return lines.map((line) => {
         const lang = splitInlineBilingual(line);
@@ -265,20 +330,21 @@ export function prepareTimingLines(rawText = '') {
 }
 
 /**
- * 将打轴完成后的条目导出为标准 LRC 字符串
+ * 将打轴完成后的条目或已解析 cues 导出为标准 LRC 字符串
  */
-export function exportToLrc(markedItems = []) {
-    const valid = markedItems
+export function exportToLrc(items = []) {
+    const valid = items
         .filter((item) => Number.isFinite(item.time) && item.time >= 0)
         .sort((a, b) => a.time - b.time);
 
     return valid
         .map((item) => {
             const tag = formatLrcTag(item.time);
-            const content = item.isBilingual
+            const rawContent = item.isBilingual
                 ? `${item.ja} / ${item.zh}`
                 : (item.primary || item.raw || '');
-            return `${tag}${content}`;
+            const cleanContent = rawContent.replace(/\r?\n+/g, ' ').trim();
+            return `${tag}${cleanContent}`;
         })
         .join('\n');
 }
