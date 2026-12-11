@@ -1,6 +1,6 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 2行定高长句自动滚屏 + 中日独立字体收藏库
+ * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 2行定高柔和滚屏 + 中日独立字体收藏库
  */
 import { getCustomFontBlob } from './db.js';
 import { formatTime, parseScript } from './parser.js';
@@ -407,6 +407,8 @@ function createFloatingWidget({ ui, onStateChange }) {
     let collapseTimer = null;
     let floatScrollTimer = null;
     let lastCueSpanSec = 0;
+    let activeScrollKey = '';
+    let lastLayoutWidth = window.innerWidth;
 
     const clearCollapseTimer = () => {
         if (collapseTimer) {
@@ -433,7 +435,6 @@ function createFloatingWidget({ ui, onStateChange }) {
             resetCollapseTimer();
         } else {
             clearCollapseTimer();
-            scheduleSideScroll();
         }
     };
 
@@ -447,9 +448,14 @@ function createFloatingWidget({ ui, onStateChange }) {
         }
     };
 
-    // 方案 A：固定 1~2 行高度窗口内，超长台词短暂停顿后平滑向上滚动展示全部内容
-    const scheduleSideScroll = () => {
+    // 方案 A（减缓版 + 防回弹）：只有台词或布局宽度真正变化时才重置滚动，滚到底后稳稳停住不回弹
+    const scheduleSideScroll = (scrollKey, forceReset = false) => {
+        if (!forceReset && scrollKey === activeScrollKey) {
+            return;
+        }
+        activeScrollKey = scrollKey;
         clearSideScroll();
+
         const viewport = sideLyricsEl.querySelector('.st-otome-float-viewport');
         const track = sideLyricsEl.querySelector('.st-otome-float-track');
         if (!viewport || !track) return;
@@ -457,26 +463,27 @@ function createFloatingWidget({ ui, onStateChange }) {
         track.style.transition = 'none';
         track.style.transform = 'translateY(0px)';
 
-        if (expanded || !getSettings().showFloatLyrics) return;
+        if (!getSettings().showFloatLyrics) return;
 
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
-                if (!track.isConnected) return;
+                if (!track.isConnected || activeScrollKey !== scrollKey) return;
                 const overflow = Math.ceil(track.scrollHeight - viewport.clientHeight);
                 if (overflow <= 3) return;
 
-                let initialPauseMs = 950;
-                let durationMs = Math.min(9000, Math.max(2200, overflow * 52));
+                // 更从容的阅读停顿与缓慢滚动速度（约 11px/秒）
+                let initialPauseMs = 1500;
+                let durationMs = Math.min(14000, Math.max(2800, overflow * 90));
 
-                if (lastCueSpanSec > 1.8) {
-                    initialPauseMs = Math.min(1000, Math.max(450, Math.round(lastCueSpanSec * 180)));
-                    const availMs = Math.max(1500, Math.round(lastCueSpanSec * 1000 - initialPauseMs - 350));
+                if (lastCueSpanSec > 2.4) {
+                    initialPauseMs = Math.min(1600, Math.max(800, Math.round(lastCueSpanSec * 220)));
+                    const availMs = Math.max(2200, Math.round(lastCueSpanSec * 1000 - initialPauseMs - 450));
                     durationMs = Math.min(durationMs, availMs);
                 }
 
                 floatScrollTimer = setTimeout(() => {
-                    if (!track.isConnected) return;
-                    track.style.transition = `transform ${(durationMs / 1000).toFixed(2)}s linear`;
+                    if (!track.isConnected || activeScrollKey !== scrollKey) return;
+                    track.style.transition = `transform ${(durationMs / 1000).toFixed(2)}s ease-in-out`;
                     track.style.transform = `translateY(-${overflow}px)`;
                 }, initialPauseMs);
             });
@@ -494,7 +501,7 @@ function createFloatingWidget({ ui, onStateChange }) {
         root.classList.toggle('is-align-bottom', centerY > window.innerHeight * 0.55);
     };
 
-    const applyLayoutAndPosition = async () => {
+    const applyLayoutAndPosition = async (resetScrollIfWidthChanged = false) => {
         const s = getSettings();
         const mode = MODE_ORDER.includes(s.displayMode) ? s.displayMode : 'orb';
 
@@ -533,7 +540,9 @@ function createFloatingWidget({ ui, onStateChange }) {
         }
 
         await applyAppearanceVars(root, ui.dialog);
-        scheduleSideScroll();
+        if (resetScrollIfWidthChanged && activeScrollKey) {
+            scheduleSideScroll(activeScrollKey, true);
+        }
     };
 
     let dragging = false;
@@ -583,7 +592,13 @@ function createFloatingWidget({ ui, onStateChange }) {
     };
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
-    window.addEventListener('resize', () => applyLayoutAndPosition());
+
+    // 仅横向宽度明显变化时（如横竖屏旋转）才重置滚屏，竖向滑动聊天触发的地址栏显隐绝不回弹
+    window.addEventListener('resize', () => {
+        const widthChanged = Math.abs(window.innerWidth - lastLayoutWidth) > 20;
+        lastLayoutWidth = window.innerWidth;
+        applyLayoutAndPosition(widthChanged);
+    });
 
     orbBtn.addEventListener('click', () => {
         if (moved) return;
@@ -631,7 +646,7 @@ function createFloatingWidget({ ui, onStateChange }) {
         const idx = MODE_ORDER.indexOf(s.displayMode || 'orb');
         s.displayMode = MODE_ORDER[(idx + 1) % MODE_ORDER.length];
         saveSettings();
-        onStateChange();
+        onStateChange(true);
         resetCollapseTimer();
     });
 
@@ -639,7 +654,7 @@ function createFloatingWidget({ ui, onStateChange }) {
         const s = getSettings();
         s.showFloatLyrics = !s.showFloatLyrics;
         saveSettings();
-        onStateChange();
+        onStateChange(true);
     });
 
     openBtn.addEventListener('click', () => {
@@ -651,7 +666,7 @@ function createFloatingWidget({ ui, onStateChange }) {
         setExpanded(false);
         getSettings().showCapsule = false;
         saveSettings();
-        onStateChange();
+        onStateChange(false);
     });
 
     let cachedScriptKey = '';
@@ -786,33 +801,27 @@ function createFloatingWidget({ ui, onStateChange }) {
         }
 
         if (!force && lastRenderSig === sig) return;
+        const cueActuallyChanged = lastRenderSig !== sig;
         lastRenderSig = sig;
 
         writeSubtitleContent(panelLyricsEl, content, false);
         if (showLyrics) {
             writeSubtitleContent(sideLyricsEl, content, true);
-            scheduleSideScroll();
+            scheduleSideScroll(sig, cueActuallyChanged || force);
         } else {
             clearSideScroll();
         }
     };
 
-    player.subscribe((type) => {
-        if (type === 'play') {
-            renderFloatingState(false);
-            scheduleSideScroll();
-        } else {
-            renderFloatingState(false);
-        }
-    });
+    player.subscribe(() => renderFloatingState(false));
 
     ui.dialog.addEventListener('close', () => {
-        applyLayoutAndPosition();
+        applyLayoutAndPosition(true);
         renderFloatingState(true);
     });
 
     document.body.appendChild(root);
-    applyLayoutAndPosition();
+    applyLayoutAndPosition(true);
     renderFloatingState(true);
 
     return {
@@ -841,7 +850,7 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
     const langSelect = document.querySelector('#st_otome_default_bilingual');
     const resetPosBtn = document.querySelector('#st_otome_reset_capsule_btn');
 
-    const syncAllFromSettings = async () => {
+    const syncAllFromSettings = async (resetScroll = false) => {
         const s = getSettings();
         player.resumeEnabled = Boolean(s.resumePlayback);
 
@@ -851,11 +860,11 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
         if (modeSelect) modeSelect.value = MODE_ORDER.includes(s.displayMode) ? s.displayMode : 'orb';
         if (langSelect) langSelect.value = s.bilingualMode || 'bilingual';
 
-        widgetCtrl.renderFloatingState(true);
-        await widgetCtrl.applyLayoutAndPosition();
+        widgetCtrl.renderFloatingState(resetScroll);
+        await widgetCtrl.applyLayoutAndPosition(resetScroll);
     };
 
-    await syncAllFromSettings();
+    await syncAllFromSettings(true);
 
     openBtn?.addEventListener('click', () => {
         applyAppearanceVars(widgetCtrl.root, ui.dialog);
@@ -871,13 +880,13 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
     capsuleToggle?.addEventListener('change', () => {
         getSettings().showCapsule = capsuleToggle.checked;
         saveSettings();
-        syncAllFromSettings();
+        syncAllFromSettings(false);
     });
 
     floatLyricsToggle?.addEventListener('change', () => {
         getSettings().showFloatLyrics = floatLyricsToggle.checked;
         saveSettings();
-        syncAllFromSettings();
+        syncAllFromSettings(true);
     });
 
     resumeToggle?.addEventListener('change', () => {
@@ -890,7 +899,7 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
     modeSelect?.addEventListener('change', () => {
         getSettings().displayMode = modeSelect.value;
         saveSettings();
-        syncAllFromSettings();
+        syncAllFromSettings(true);
     });
 
     langSelect?.addEventListener('change', () => {
@@ -907,7 +916,7 @@ async function mountExtensionSettings({ ui, widgetCtrl }) {
         s.showCapsule = true;
         s.showFloatLyrics = true;
         saveSettings();
-        syncAllFromSettings();
+        syncAllFromSettings(true);
     });
 
     const wandMenu = document.querySelector('#extensionsMenu');
@@ -932,12 +941,12 @@ async function init() {
     const ui = new OtomePlayerUI({
         getSettings,
         saveSettings,
-        onAppearanceChange: () => syncAll(),
+        onAppearanceChange: () => syncAll(true),
     });
 
     const widgetCtrl = createFloatingWidget({
         ui,
-        onStateChange: () => syncAll(),
+        onStateChange: (resetScroll = false) => syncAll(resetScroll),
     });
 
     syncAll = await mountExtensionSettings({ ui, widgetCtrl });
@@ -945,8 +954,8 @@ async function init() {
     const ctx = getContextSafe();
     if (ctx?.eventSource && ctx?.event_types?.APP_READY) {
         ctx.eventSource.on(ctx.event_types.APP_READY, () => {
-            syncAll();
-            setTimeout(() => syncAll(), 300);
+            syncAll(false);
+            setTimeout(() => syncAll(false), 300);
         });
     }
     if (ctx?.eventSource && ctx?.event_types?.SETTINGS_UPDATED) {
