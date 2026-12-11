@@ -163,9 +163,10 @@ export class OtomePlayerUI {
                             <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="font-up">A+</button>
                         </div>
                         <div class="st-otome-meta-controls">
-                            <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="import-script-file">导入台本</button>
+                            <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="import-script-file">导入</button>
                             <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="paste-script">粘贴</button>
-                            <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="toggle-timing">⏱ 打轴</button>
+                            <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="toggle-timing">⏱打轴</button>
+                            <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="export-script">导出</button>
                         </div>
                     </div>
 
@@ -179,7 +180,7 @@ export class OtomePlayerUI {
                     <div class="st-otome-marker-bar" data-ref="markerBar" style="display:none;">
                         <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="mark-prev">↶ 上句</button>
                         <button type="button" class="st-otome-marker-btn-main st-otome-touch-btn" data-act="mark-now">⏱ 标记当前句</button>
-                        <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="mark-save">💾 保存LRC</button>
+                        <button type="button" class="st-otome-pill-btn st-otome-touch-btn" data-act="mark-save">💾 保存/导出</button>
                     </div>
 
                     <div class="st-otome-controls-dock">
@@ -249,7 +250,7 @@ export class OtomePlayerUI {
                     <div class="st-otome-sheet" data-ref="sheetBody"></div>
                 </div>
 
-                <!-- 隐藏文件选择器 -->
+                <!-- 隐藏文件选择器（移除音频/台本 accept 限制，确保 iOS 文件选择器不灰掉 .lrc/.srt/.flac） -->
                 <input type="file" data-ref="audioInputIdb" multiple style="display:none;" />
                 <input type="file" data-ref="audioInputTemp" multiple style="display:none;" />
                 <input type="file" data-ref="scriptInput" style="display:none;" />
@@ -522,6 +523,9 @@ export class OtomePlayerUI {
             case 'toggle-timing':
                 this._toggleTimingMode();
                 break;
+            case 'export-script':
+                this._exportCurrentScript();
+                break;
             case 'mark-now':
                 this._markCurrentLine();
                 break;
@@ -684,7 +688,9 @@ export class OtomePlayerUI {
             if (track.scriptRaw && track.scriptRaw.trim()) {
                 const sBadge = document.createElement('span');
                 sBadge.className = 'st-otome-badge st-otome-badge-script';
-                sBadge.textContent = (track.scriptFormat || 'txt').toUpperCase();
+                sBadge.textContent = track.scriptFormat === 'range-txt'
+                    ? '时间段TXT'
+                    : (track.scriptFormat || 'txt').toUpperCase();
                 meta.appendChild(sBadge);
             }
 
@@ -781,7 +787,7 @@ export class OtomePlayerUI {
         }
     }
 
-    /* ==================== 台本展示与打轴 ==================== */
+    /* ==================== 台本展示、打轴与导出 ==================== */
 
     _loadCurrentTrackScript() {
         const track = player.currentTrack;
@@ -815,7 +821,7 @@ export class OtomePlayerUI {
 
         const { timed, cues, plainLines } = this.parsedScript;
         if (!timed && plainLines.length === 0) {
-            box.appendChild(this._buildEmptyStage('当前音轨还没有台本', '支持导入 .lrc / .srt / .vtt / .txt 或直接粘贴文本。', true));
+            box.appendChild(this._buildEmptyStage('当前音轨还没有台本', '支持导入 .lrc / .srt / .vtt / .txt（含 时间起~时间止 格式）或直接粘贴。', true));
             return;
         }
 
@@ -961,7 +967,7 @@ export class OtomePlayerUI {
         });
     }
 
-    /* ==================== 边听边打轴 ==================== */
+    /* ==================== 边听边打轴与导出 ==================== */
 
     _toggleTimingMode() {
         if (!player.currentTrack) {
@@ -979,7 +985,7 @@ export class OtomePlayerUI {
         const raw = player.currentTrack.scriptRaw || '';
         const lines = prepareTimingLines(raw);
         if (lines.length === 0) {
-            this.showToastSheet('提示', '当前音轨暂无文本行，请先点击「粘贴」或「导入台本」输入纯文本。');
+            this.showToastSheet('提示', '当前音轨暂无文本行，请先点击「粘贴」或「导入」输入纯文本。');
             return;
         }
 
@@ -1048,7 +1054,112 @@ export class OtomePlayerUI {
         await updateTrackMeta(track);
         this.timingMode = false;
         this._loadCurrentTrackScript();
-        this.showToastSheet('保存成功', '已生成并保存标准 LRC 时间轴台本。');
+        this._openExportSheet({
+            title: '💾 已保存至本地库，可继续导出：',
+            content: lrc,
+            fileName: `${track.title || 'script'}.lrc`,
+        });
+    }
+
+    _exportCurrentScript() {
+        const track = player.currentTrack;
+        if (!track) {
+            this.showToastSheet('提示', '请先选择一条音轨。');
+            return;
+        }
+        if (this.timingMode) {
+            const draftLrc = exportToLrc(this.timingLines);
+            if (!draftLrc) {
+                this.showToastSheet('提示', '当前还未标记任何时间轴，请先标记几句台词。');
+                return;
+            }
+            this._openExportSheet({
+                title: '导出当前打轴草稿 (.lrc)',
+                content: draftLrc,
+                fileName: `${track.title || 'script'}.lrc`,
+            });
+            return;
+        }
+
+        if (this.parsedScript.timed && this.parsedScript.cues.length > 0) {
+            const lrc = exportToLrc(this.parsedScript.cues);
+            this._openExportSheet({
+                title: '导出标准时间轴台本 (.lrc)',
+                content: lrc,
+                fileName: `${track.title || 'script'}.lrc`,
+            });
+            return;
+        }
+
+        if (track.scriptRaw && track.scriptRaw.trim()) {
+            this._openExportSheet({
+                title: '导出纯文本台本 (.txt)',
+                content: track.scriptRaw,
+                fileName: `${track.title || 'script'}.txt`,
+            });
+            return;
+        }
+
+        this.showToastSheet('提示', '当前音轨暂无台本可导出。');
+    }
+
+    _openExportSheet({ title, content, fileName }) {
+        const safeName = fileName.replace(/[\\/:*?"<>|]/g, '_');
+        this.openSheet((body) => {
+            const t = document.createElement('div');
+            t.className = 'st-otome-sheet-title';
+            t.textContent = title;
+
+            const ta = document.createElement('textarea');
+            ta.className = 'st-otome-textarea';
+            ta.readOnly = true;
+            ta.value = content;
+
+            const acts = document.createElement('div');
+            acts.className = 'st-otome-sheet-actions';
+
+            const dlBtn = document.createElement('button');
+            dlBtn.type = 'button';
+            dlBtn.className = 'is-primary st-otome-touch-btn';
+            dlBtn.textContent = '📥 下载文件';
+            dlBtn.addEventListener('click', () => {
+                const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = safeName;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2500);
+            });
+
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'st-otome-touch-btn';
+            copyBtn.textContent = '📋 复制文本';
+            copyBtn.addEventListener('click', async () => {
+                let copied = false;
+                try {
+                    await navigator.clipboard?.writeText(content);
+                    copied = true;
+                } catch {
+                    ta.select();
+                    copied = document.execCommand?.('copy') || false;
+                }
+                copyBtn.textContent = copied ? '✓ 已复制' : '请手动长按复制';
+                setTimeout(() => { copyBtn.textContent = '📋 复制文本'; }, 1800);
+            });
+
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'st-otome-touch-btn';
+            closeBtn.textContent = '关闭';
+            closeBtn.addEventListener('click', () => this.closeSheet());
+
+            acts.append(dlBtn, copyBtn, closeBtn);
+            body.append(t, ta, acts);
+        });
     }
 
     async _applyScriptToTargetTrack(raw, format) {
@@ -1370,11 +1481,9 @@ export class OtomePlayerUI {
                 },
             ));
 
-            // 独立日文字体 & 中文字体设置卡
             body.appendChild(this._buildFontCard('ja', '🇯🇵 日文台词字体', FONT_OPTIONS_JA));
             body.appendChild(this._buildFontCard('zh', '🇨🇳 中文译文字体', FONT_OPTIONS_ZH));
 
-            // 封面旋转 & 浮窗行数
             const toggleRow = document.createElement('div');
             toggleRow.className = 'st-otome-appearance-row';
             const spinBtn = document.createElement('button');
@@ -1574,7 +1683,7 @@ export class OtomePlayerUI {
 
             const ta = document.createElement('textarea');
             ta.className = 'st-otome-textarea';
-            ta.placeholder = '粘贴 LRC / SRT / VTT / TXT 内容（双语可用 原文 / 译文 或同时间戳两行）';
+            ta.placeholder = '粘贴 LRC / SRT / VTT / TXT 内容（支持 时间起~时间止 汉化格式与双语）';
             ta.value = track.scriptRaw || '';
 
             const acts = document.createElement('div');
