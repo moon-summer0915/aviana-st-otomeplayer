@@ -1,6 +1,6 @@
 /**
  * SillyTavern 乙抓播放器 & 滚动台本扩展入口
- * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 2行定高柔和滚屏 + 中日独立字体收藏库
+ * 功能：黑胶旋转封面 + 悬浮球/贴顶双态浮窗 + 2行定高柔和滚屏（修复断点保存回弹）+ 中日独立字体收藏库
  */
 import { getCustomFontBlob } from './db.js';
 import { formatTime, parseScript } from './parser.js';
@@ -448,7 +448,7 @@ function createFloatingWidget({ ui, onStateChange }) {
         }
     };
 
-    // 方案 A（减缓版 + 防回弹）：只有台词或布局宽度真正变化时才重置滚动，滚到底后稳稳停住不回弹
+    // 方案 A（减缓版 + 彻底防回弹）：滚到底后稳稳停在末行，直到下一句出现
     const scheduleSideScroll = (scrollKey, forceReset = false) => {
         if (!forceReset && scrollKey === activeScrollKey) {
             return;
@@ -471,7 +471,6 @@ function createFloatingWidget({ ui, onStateChange }) {
                 const overflow = Math.ceil(track.scrollHeight - viewport.clientHeight);
                 if (overflow <= 3) return;
 
-                // 更从容的阅读停顿与缓慢滚动速度（约 11px/秒）
                 let initialPauseMs = 1500;
                 let durationMs = Math.min(14000, Math.max(2800, overflow * 90));
 
@@ -593,7 +592,6 @@ function createFloatingWidget({ ui, onStateChange }) {
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
 
-    // 仅横向宽度明显变化时（如横竖屏旋转）才重置滚屏，竖向滑动聊天触发的地址栏显隐绝不回弹
     window.addEventListener('resize', () => {
         const widthChanged = Math.abs(window.innerWidth - lastLayoutWidth) > 20;
         lastLayoutWidth = window.innerWidth;
@@ -669,7 +667,11 @@ function createFloatingWidget({ ui, onStateChange }) {
         onStateChange(false);
     });
 
-    let cachedScriptKey = '';
+    // 通过比对实际台本内容来递增版本号，彻底避免断点保存刷新 updatedAt 导致台词回弹
+    let cachedTrackId = '';
+    let cachedScriptRaw = null;
+    let cachedScriptFormat = '';
+    let scriptRev = 0;
     let cachedParsed = { timed: false, cues: [], plainLines: [] };
     let lastRenderSig = '';
 
@@ -749,14 +751,21 @@ function createFloatingWidget({ ui, onStateChange }) {
             lastCueSpanSec = 0;
             content = { hint: '点击封面选曲' };
         } else {
-            const scriptKey = `${track.id}:${track.updatedAt || 0}`;
-            if (scriptKey !== cachedScriptKey) {
-                cachedScriptKey = scriptKey;
+            if (
+                track.id !== cachedTrackId
+                || track.scriptRaw !== cachedScriptRaw
+                || track.scriptFormat !== cachedScriptFormat
+            ) {
+                cachedTrackId = track.id;
+                cachedScriptRaw = track.scriptRaw;
+                cachedScriptFormat = track.scriptFormat;
+                scriptRev++;
                 cachedParsed = track.scriptRaw
                     ? parseScript(track.scriptRaw, track.scriptFormat)
                     : { timed: false, cues: [], plainLines: [] };
                 force = true;
             }
+            const scriptKey = `${track.id}:${scriptRev}`;
 
             if (!cachedParsed.timed) {
                 lastCueSpanSec = 0;
